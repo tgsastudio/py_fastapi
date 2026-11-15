@@ -1,0 +1,37 @@
+---
+description: py_fastapi 執行架構。改 API、快取、資料庫或 migration 前先依這份理解。
+alwaysApply: true
+---
+
+# 架構
+
+單進程 FastAPI。PostgreSQL 是唯一事實來源，Redis 只做讀取快取。入口是 `app.main:app`（`main.py` 只轉出同一個 app）。
+
+## 生命週期
+
+- `settings` 與 async engine 在 import 時建立。只讀 `DATABASE_URL`、`REDIS_URL`；`.env` 其他鍵被忽略。未設定就用 localhost 預設值。
+- Redis client 在 lifespan 建立，`ping` 成功才 yield，失敗則程序不起來。之後的 `RedisError` 在 service 被記錄並改走資料庫。
+- 每個請求一個 `AsyncSession`（`get_db` 不 commit）。Redis 是 `app.state.redis` 上的共用 client。`expire_on_commit=False`。
+
+## 請求邊界
+
+Route 只做驗證、注入依賴、把 service 的 `None`/`False` 轉成 404。Service 自己 `commit`，不拋 `HTTPException`。
+
+`PUT /items/{id}` 用 `ItemCreate` 整筆覆寫；省略的 `description` 會變成 `""`。
+
+## 快取
+
+版本 key 不過期，資料 key TTL 60 秒。空版本視為 `0`。
+
+- 列表：`items:list:version` → `items:list:{version}`
+- 單筆：`items:{id}:version` → `items:{id}:{version}`
+
+寫入在 commit 之後 `INCR`。`create` 只加列表版本；`update`/`delete` 同時加列表與該 id。不刪舊 key，也不快取「不存在」。`INCR` 失敗時舊版本最多再被讀 60 秒。
+
+`_cache_version` 的 `int()` 在 `try` 外，非數字版本會讓該請求失敗。
+
+## 資料與測試
+
+`items` 只有 `id`、`name`、`description`。`description` 的空字串預設在 ORM 與 Pydantic，migration 是 `NOT NULL` 且沒有 server default。Alembic URL 來自 `settings.database_url`。
+
+測試只覆蓋 `app/services/items.py`（mock session 與 Redis），沒有 route 或 lifespan 測試。

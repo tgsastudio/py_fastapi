@@ -40,7 +40,7 @@
   ```
 
 ## 技術棧
-- Python 3.13+
+- Python 3.13.x
 - FastAPI + Uvicorn
 - PostgreSQL（主要資料來源 / source of truth）
 - SQLAlchemy 2.x async + asyncpg

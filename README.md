@@ -37,7 +37,7 @@ migrations/         # Alembic database migrations
 
 ## 本機啟動
 
-需要 Python 3.13+、PostgreSQL 和 Redis。
+需要 Python 3.13.x、PostgreSQL 和 Redis。
 請在 `.env` 設定實際連線資訊；若 API 跑在容器內，資料庫和 Redis host
 應使用你 Compose 網路中的服務名稱或容器別名，而不是 `localhost`。
 

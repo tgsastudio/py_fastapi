@@ -16,6 +16,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        # X-Request-ID 長度限制：最多 64 個十六進字元
+        request_id = request_id[:64]
         request.state.request_id = request_id
         start = time.perf_counter()
 

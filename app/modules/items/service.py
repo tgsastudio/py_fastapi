@@ -20,16 +20,16 @@ ITEM_VERSION_KEY = "items:{item_id}:version"
 CACHE_TTL_SECONDS = 60
 
 
-async def _cache_version(redis: Redis, key: str) -> int | None:
+async def cache_version(redis: Redis, key: str) -> int | None:
     try:
         version = await redis.get(key)
-    except (RedisError, ValueError):
+    except RedisError:
         logger.warning("Redis unavailable while reading cache version", exc_info=True)
         return None
     return int(version or 0)
 
 
-async def _bump_cache_version(redis: Redis, key: str) -> None:
+async def bump_cache_version(redis: Redis, key: str) -> None:
     try:
         await redis.incr(key)
     except RedisError:
@@ -42,14 +42,14 @@ async def create_item(db: AsyncSession, redis: Redis, item: ItemCreate) -> ItemR
     async with UnitOfWork(db):
         await repository.add(db_item)
     await db.refresh(db_item)
-    await _bump_cache_version(redis, LIST_VERSION_KEY)
+    await bump_cache_version(redis, LIST_VERSION_KEY)
     return ItemRead.model_validate(db_item)
 
 
 async def list_items(
     db: AsyncSession, redis: Redis, page: PageParams
 ) -> Page[ItemRead]:
-    version = await _cache_version(redis, LIST_VERSION_KEY)
+    version = await cache_version(redis, LIST_VERSION_KEY)
     cache_key = (
         f"{LIST_CACHE_KEY}:{version}:{page.limit}:{page.offset}"
         if version is not None
@@ -90,7 +90,7 @@ async def list_items(
 
 
 async def get_item(db: AsyncSession, redis: Redis, item_id: int) -> ItemRead | None:
-    version = await _cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
+    version = await cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
     item_cache_key = ITEM_CACHE_KEY.format(item_id=item_id)
     cache_key = f"{item_cache_key}:{version}" if version is not None else None
     if cache_key is not None:
@@ -132,8 +132,8 @@ async def update_item(
             setattr(db_item, field, value)
         await repository.flush()
     await db.refresh(db_item)
-    await _bump_cache_version(redis, LIST_VERSION_KEY)
-    await _bump_cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
+    await bump_cache_version(redis, LIST_VERSION_KEY)
+    await bump_cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
     return ItemRead.model_validate(db_item)
 
 
@@ -145,6 +145,6 @@ async def delete_item(db: AsyncSession, redis: Redis, item_id: int) -> bool:
 
     async with UnitOfWork(db):
         await repository.delete(db_item)
-    await _bump_cache_version(redis, LIST_VERSION_KEY)
-    await _bump_cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
+    await bump_cache_version(redis, LIST_VERSION_KEY)
+    await bump_cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
     return True

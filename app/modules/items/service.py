@@ -42,7 +42,7 @@ async def create_item(db: AsyncSession, redis: Redis, item: ItemCreate) -> ItemR
     async with UnitOfWork(db):
         await repository.add(db_item)
     await db.refresh(db_item)
-    await _bump_cache_version(redis, LIST_VERSION_KEY)
+    await bump_cache_version(redis, LIST_VERSION_KEY)
     return ItemRead.model_validate(db_item)
 
 
@@ -90,7 +90,7 @@ async def list_items(
 
 
 async def get_item(db: AsyncSession, redis: Redis, item_id: int) -> ItemRead | None:
-    version = await _cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
+    version = await cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
     item_cache_key = ITEM_CACHE_KEY.format(item_id=item_id)
     cache_key = f"{item_cache_key}:{version}" if version is not None else None
     if cache_key is not None:

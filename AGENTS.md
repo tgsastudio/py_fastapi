@@ -16,6 +16,28 @@
 - 與使用者討論時**一次只問一個問題、一步一步慢慢來**，避免一次提出大量問題。
 - 不確定需求時先確認，不要自行假設後大幅改動。
 
+## Git 提交慣例
+- 使用 **Conventional Commits** 前綴：`<type>: <簡短摘要>`，摘要用祈使句、簡潔描述「做了什麼」。
+- 常用 type：
+  - `feat`：新功能
+  - `fix`：修正錯誤
+  - `refactor`：重構（不改變外部行為）
+  - `perf`：效能調整
+  - `test`：測試
+  - `docs`：文件
+  - `style`：格式（不影響邏輯）
+  - `build`：建置/依賴
+  - `chore`：工具、雜項
+  - `ci`：CI（本 repo 通常不涉及，歸環境專案）
+- 內容較多時，摘要後空一行，用 `-` 列出重點（可多個 `-m`）。
+- 範例：
+  ```
+  feat: establish API v1 foundation
+
+  - Add /api/v1 routing and create_app factory
+  - Add unified error format and health checks
+  ```
+
 ## 技術棧
 - Python 3.10+
 - FastAPI + Uvicorn

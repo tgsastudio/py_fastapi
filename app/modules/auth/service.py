@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,7 +41,7 @@ def scopes_for_role(role: str) -> list[str]:
 
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
+        return value.replace(tzinfo=UTC)
     return value
 
 
@@ -97,7 +97,7 @@ async def authenticate_user(db: AsyncSession, payload: LoginRequest) -> UserMode
 
 
 async def issue_tokens(db: AsyncSession, user: UserModel) -> TokenPair:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     refresh_token, record = _new_refresh_record(user.id, now)
     async with UnitOfWork(db):
         await RefreshTokenRepository(db).add(record)
@@ -107,7 +107,7 @@ async def issue_tokens(db: AsyncSession, user: UserModel) -> TokenPair:
 async def refresh_tokens(
     db: AsyncSession, refresh_token: str, redis: Redis | None = None
 ) -> TokenPair:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     token_hash = hash_refresh_token(refresh_token)
 
     # ── Redis 快取：若已標記為撤銷，直接拒絕，避免 DB 查扣
@@ -161,13 +161,11 @@ async def revoke_refresh_token(
     if record is None or record.revoked_at is not None:
         return
     async with UnitOfWork(db):
-        record.revoked_at = datetime.now(timezone.utc)
+        record.revoked_at = datetime.now(UTC)
         await repository.flush()
     # 同步寫入撤銷快取，TTL 為剩餘過期時間
     if redis is not None:
-        ttl = (
-            int((record.expires_at - datetime.now(timezone.utc)).total_seconds()) or 300
-        )
+        ttl = int((record.expires_at - datetime.now(UTC)).total_seconds()) or 300
         await _cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)
 
 

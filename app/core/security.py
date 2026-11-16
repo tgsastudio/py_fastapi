@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -45,7 +45,7 @@ def create_access_token(
     scopes: list[str] | None = None,
     expires_minutes: int | None = None,
 ) -> str:
-    issued_at = datetime.now(timezone.utc)
+    issued_at = datetime.now(UTC)
     expire = issued_at + timedelta(
         minutes=expires_minutes or settings.access_token_expire_minutes
     )

@@ -8,8 +8,8 @@
 - **現況**：`items` 系列 API 為示範性程式碼，用於展示分層與快取；`auth` / `users` 提供 JWT 註冊、登入、刷新、登出與目前使用者 API。上述皆**不代表未來所有功能的領域模型或 API 設計**，後續功能與實際資料結構尚待規劃，新增功能時請依需求設計並適時更新本文件。
 
 ## 專案邊界（重要）
-- **程式碼與環境是分開的專案。** 本 repo 只包含應用程式碼（`app/`、`migrations/`、`tests/`、設定檔等）。
-- **不要**在此 repo 新增或維護 Dockerfile、docker-compose、`.dockerignore`、部署/雲端設定、CI pipeline 等環境或基礎設施檔案；這些由另一個「環境專案」負責。
+- **應用程式碼與執行環境分開管理。** 本 repo 包含應用程式碼（`app/`、`migrations/`、`tests/`）、GitHub Actions CI 與相關設定。
+- **不要**在此 repo 新增或維護 Dockerfile、docker-compose、`.dockerignore`、部署/雲端設定等環境或基礎設施檔案；這些由另一個「環境專案」負責。
 - 若發現需要環境相關調整，只提出建議與需求，不要直接在本 repo 實作。
 - **變更 `requirements.txt` 後，必須請環境專案重建映像**（容器只會在 build 時安裝依賴，不會自動更新；否則會出現 `ModuleNotFoundError` 重啟迴圈）。
 
@@ -29,7 +29,7 @@
   - `style`：格式（不影響邏輯）
   - `build`：建置/依賴
   - `chore`：工具、雜項
-  - `ci`：CI（本 repo 通常不涉及，歸環境專案）
+  - `ci`：本 repo 的 GitHub Actions CI
 - 內容較多時，摘要後空一行，用 `-` 列出重點（可多個 `-m`）。
 - 範例：
   ```
@@ -40,7 +40,7 @@
   ```
 
 ## 技術棧
-- Python 3.10+
+- Python 3.13.x
 - FastAPI + Uvicorn
 - PostgreSQL（主要資料來源 / source of truth）
 - SQLAlchemy 2.x async + asyncpg
@@ -158,7 +158,7 @@ mypy app tests
 pre-commit install
 pre-commit run --all-files
 ```
-- **Ruff**：負責 lint 與格式化（含 import 排序），目標 Python 3.10。
+- **Ruff**：負責 lint 與格式化（含 import 排序），目標 Python 3.13。
   - `per-file-ignores`：`migrations/**` 忽略 `UP035/UP007/I001`（Alembic 產生程式碼）。路由改用 `Annotated` 依賴，不再需要 `B008` 例外。
 - **mypy**：對 `app`、`tests` 進行靜態型別檢查（目前採較寬鬆的初始設定；`migrations/` 預設排除）。`app/main.py` 的 `redis.aclose()` 因 `types-redis` stub 落後而有 `# type: ignore[attr-defined]`。
 - **pre-commit**：提供提交前的基本檔案檢查與 ruff hooks。
@@ -238,6 +238,6 @@ pre-commit run --all-files
 - 認證強化：email 驗證、密碼重設、登入速率限制/帳號鎖定、access token 撤銷、refresh token 過期清理、HttpOnly cookie 或前端儲存策略。
 - 電商領域功能與優先順序：待規劃
 - API 慣例：版本化、分頁、錯誤格式已完成；排序/過濾/搜尋待規劃
-- 程式碼品質工具：已初步設定（Ruff/mypy/pre-commit）；CI 整合由獨立的環境專案負責。
+- 程式碼品質工具：已初步設定（Ruff/mypy/pre-commit）；GitHub Actions CI 在本 repo 執行測試、lint、格式與型別檢查。
 - 部署與環境策略（Compose/Dockerfile/多環境設定）：由獨立的環境專案負責，不在本 repo。
 - 協作流程（分支、commit、PR 規範）：待確認

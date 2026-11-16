@@ -168,7 +168,9 @@ async def revoke_refresh_token(
         # Check if token is already expired
         if record.expires_at <= datetime.now(UTC):
             return
-        ttl = max(0, int((record.expires_at - datetime.now(UTC)).total_seconds())) or 300
+        ttl = (
+            max(0, int((record.expires_at - datetime.now(UTC)).total_seconds())) or 300
+        )
         await cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)
 
 

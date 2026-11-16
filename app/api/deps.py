@@ -1,5 +1,5 @@
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -15,7 +15,22 @@ from app.db.session import get_db
 SessionDep = Annotated[AsyncSession, Depends(get_db)]
 RedisDep = Annotated[Redis, Depends(get_redis)]
 
-bearer_scheme = HTTPBearer(auto_error=False)
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    scheme_name="BearerAuth",
+    description=(
+        "JWT access token. Obtain one from `POST /api/v1/auth/login`, then send "
+        "`Authorization: Bearer <access_token>`."
+    ),
+    bearerFormat="JWT",
+)
+
+
+def _extract_scopes(payload: dict[str, Any]) -> list[str]:
+    candidate = payload.get("scopes") or []
+    if not isinstance(candidate, list):
+        return []
+    return [str(scope) for scope in candidate]
 
 
 async def get_current_user(
@@ -33,8 +48,7 @@ async def get_current_user(
     if not subject:
         raise UnauthorizedError("Invalid token payload")
 
-    scopes = payload.get("scopes") or []
-    return CurrentUser(subject=str(subject), scopes=[str(scope) for scope in scopes])
+    return CurrentUser(subject=str(subject), scopes=_extract_scopes(payload))
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]

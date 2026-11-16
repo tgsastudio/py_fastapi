@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 
 import jwt
 
@@ -20,12 +21,47 @@ class SecurityTests(unittest.TestCase):
 
         self.assertEqual(payload["sub"], "user-1")
         self.assertEqual(payload["scopes"], ["items:read"])
+        self.assertEqual(payload["type"], security.ACCESS_TOKEN_TYPE)
+        self.assertIn("jti", payload)
+        self.assertIn("iat", payload)
+        self.assertIn("exp", payload)
 
     def test_expired_token_raises(self):
         token = security.create_access_token("user-1", expires_minutes=-1)
 
         with self.assertRaises(jwt.PyJWTError):
             security.decode_access_token(token)
+
+    def test_token_with_wrong_type_is_rejected(self):
+        token = security.create_access_token("user-1")
+
+        with self.assertRaises(jwt.PyJWTError):
+            security.decode_token(token, expected_type="refresh")
+
+    def test_token_without_type_claim_is_rejected(self):
+        token = jwt.encode(
+            {
+                "sub": "user-1",
+                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+            },
+            security.settings.jwt_secret_key,
+            algorithm=security.settings.jwt_algorithm,
+        )
+
+        with self.assertRaises(jwt.PyJWTError):
+            security.decode_access_token(token)
+
+    def test_refresh_token_hash_is_deterministic_and_not_plaintext(self):
+        token = security.generate_refresh_token()
+
+        self.assertNotEqual(token, security.hash_refresh_token(token))
+        self.assertEqual(
+            security.hash_refresh_token(token), security.hash_refresh_token(token)
+        )
+        self.assertEqual(len(security.hash_refresh_token(token)), 64)
+
+    def test_verify_password_or_dummy_returns_false_for_missing_account(self):
+        self.assertFalse(security.verify_password_or_dummy("anything", None))
 
 
 if __name__ == "__main__":

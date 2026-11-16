@@ -1,6 +1,6 @@
 # py_fastapi
 
-FastAPI CRUD 範例，使用 PostgreSQL 儲存資料，並使用 Redis 快取讀取結果。
+FastAPI 電商後端範例：items CRUD（PostgreSQL + Redis 快取）與 JWT 認證（註冊、登入、refresh、登出、目前使用者）。
 
 ## 專案結構
 
@@ -14,13 +14,23 @@ app/
     middleware.py   # request-id + access log
   core/             # settings, logging, exceptions, pagination, security
   db/               # engine/session/cache + repository/UoW
-  modules/          # domain modules (e.g. items)
+  modules/          # domain modules
     items/
       router.py     # HTTP endpoints
       schemas.py    # request/response schemas
       models.py     # SQLAlchemy model
       repository.py # data access
       service.py    # business logic + cache
+    users/
+      models.py     # UserModel
+      schemas.py    # UserCreate / UserRead
+      repository.py # data access
+    auth/
+      router.py     # register / login / refresh / logout / me
+      schemas.py    # login + token schemas
+      models.py     # RefreshTokenModel
+      repository.py # refresh token data access
+      service.py    # password verification + token lifecycle
   main.py           # FastAPI application factory
 migrations/         # Alembic database migrations
 ```
@@ -55,6 +65,86 @@ API 文件在 `http://127.0.0.1:8000/docs`。
 並由環境專案提供 Dockerfile（`COPY requirements.txt .` 會從 build context 讀取依賴清單）。
 API 容器需透過環境變數取得 `DATABASE_URL` 和 `REDIS_URL`。
 建置 API 映像後請先執行 Alembic migration。
+
+## Auth API
+
+| Method | Path | 說明 |
+| --- | --- | --- |
+| `POST` | `/api/v1/auth/register` | 註冊（email + password） |
+| `POST` | `/api/v1/auth/login` | 登入，取得 access / refresh token |
+| `POST` | `/api/v1/auth/refresh` | 用 refresh token 換新的一組 token（rotation） |
+| `POST` | `/api/v1/auth/logout` | 撤銷 refresh token（idempotent，回 204） |
+| `GET` | `/api/v1/auth/me` | 取得目前使用者（需 Bearer access token） |
+
+註冊：
+
+```json
+{
+  "email": "user@example.com",
+  "password": "StrongPass123!"
+}
+```
+
+登入：
+
+```json
+{
+  "email": "user@example.com",
+  "password": "StrongPass123!"
+}
+```
+
+登入成功回應：
+
+```json
+{
+  "access_token": "<jwt>",
+  "refresh_token": "<opaque-token>",
+  "token_type": "bearer",
+  "expires_in": 1800,
+  "refresh_expires_in": 604800
+}
+```
+
+呼叫受保護端點：
+
+```bash
+curl -H "Authorization: Bearer <access_token>" \
+  http://localhost:8000/api/v1/auth/me
+```
+
+刷新 token：
+
+```json
+{
+  "refresh_token": "<refresh-token>"
+}
+```
+
+登出時傳入相同的 `refresh_token` 即可；重複登出仍回 204。
+
+### Token 設計
+
+- **Access token**：JWT（預設 HS256），claims 含 `sub`、`type=access`、`scopes`、`iat`、`exp`、`jti`；預設 30 分鐘。
+- **Refresh token**：opaque 隨機字串，資料庫只存 SHA-256 hash；預設 7 天。
+- **Rotation**：每次 refresh 會撤銷舊 refresh token 並簽發新的一組。
+- **Replay detection**：已撤銷的 refresh token 再次使用時，撤銷該使用者所有有效 refresh token 並回 401。
+- **Logout**：撤銷 refresh token；access token 為 stateless，仍會在原到期時間前有效。
+- **角色 scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`。目前 `items` 端點仍公開，尚未強制 scopes。
+- **密碼**：Argon2id；最短 `PASSWORD_MIN_LENGTH`（預設 8）、最長 128。email 以小寫儲存與查詢。
+
+相關環境變數：
+
+```text
+JWT_SECRET_KEY=dev-insecure-secret-change-me-please-override
+JWT_ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+REFRESH_TOKEN_EXPIRE_DAYS=7
+PASSWORD_MIN_LENGTH=8
+```
+
+> 非 local 環境必須更換 `JWT_SECRET_KEY`，否則啟動時會拒絕服務。
+> 資料表由 Alembic 建立：啟動前請執行 `alembic upgrade head`（會建立 `users` 與 `refresh_tokens`）。
 
 ## Items API
 

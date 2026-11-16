@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 from app.api.errors import register_exception_handlers
 from app.api.health import router as health_router
 from app.api.middleware import RequestContextMiddleware
+from app.api.openapi import API_DESCRIPTION, OPENAPI_TAGS
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -29,7 +30,19 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     configure_logging()
 
-    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+    app = FastAPI(
+        title=settings.app_name,
+        summary="E-commerce backend API",
+        description=API_DESCRIPTION,
+        version="0.1.0",
+        openapi_tags=OPENAPI_TAGS,
+        lifespan=lifespan,
+        swagger_ui_parameters={
+            "persistAuthorization": True,
+            "displayRequestDuration": True,
+            "filter": True,
+        },
+    )
 
     app.add_middleware(RequestContextMiddleware)
     if settings.cors_origin_list:
@@ -45,7 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(api_router)
 
-    @app.get("/")
+    @app.get("/", include_in_schema=False)
     def root():
         return {"message": "Hello FastAPI你好?"}
 

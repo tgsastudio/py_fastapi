@@ -1,0 +1,5 @@
+feat: add JWT auth and enrich OpenAPI documentation
+
+- Add users/auth modules: register, login, refresh rotation with replay detection, logout, /auth/me
+- Add Argon2id password hashing and role-based token scopes
+- Enrich OpenAPI: global description, tag docs, per-operation summary/description, request/response examples, BearerAuth scheme, endpoint-specific 422 examples

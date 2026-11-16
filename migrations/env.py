@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
 from app.db.base import Base
+from app.modules.auth.models import RefreshTokenModel  # noqa: F401
 from app.modules.items.models import ItemModel  # noqa: F401
+from app.modules.users.models import UserModel  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))

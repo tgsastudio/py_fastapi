@@ -48,9 +48,18 @@ async def integrity_error_handler(request: Request, exc: Exception) -> JSONRespo
     if not isinstance(exc, IntegrityError):
         raise exc
     logger.warning("Database integrity error: %s", exc)
+    # 分流：外鍵約束違規 → 409，唯一約束違規 → 400
+    # 簡單檢查訊號字串決定錯誤碼（生產環境建議使用更健壯的檢查）
+    exc_str = str(exc).lower()
+    if "unique" in exc_str or "duplicate" in exc_str:
+        code = "unique_violation"
+        status_code = status.HTTP_400_BAD_REQUEST
+    else:
+        code = "conflict"
+        status_code = status.HTTP_409_CONFLICT
     return JSONResponse(
-        status_code=status.HTTP_409_CONFLICT,
-        content=_error_payload("conflict", "Database constraint violated"),
+        status_code=status_code,
+        content=_error_payload(code, "Database constraint violated"),
     )
 
 

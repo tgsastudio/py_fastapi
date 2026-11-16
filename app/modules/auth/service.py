@@ -13,7 +13,7 @@ from app.core.security import (
     hash_refresh_token,
     verify_password_or_dummy,
 )
-from app.db.redis import _cache_get, _cache_setex
+from app.db.redis import cache_get, cache_setex
 from app.db.uow import UnitOfWork
 from app.modules.auth.models import RefreshTokenModel
 from app.modules.auth.repository import RefreshTokenRepository
@@ -112,7 +112,7 @@ async def refresh_tokens(
 
     # ── Redis 快取：若已標記為撤銷，直接拒絕，避免 DB 查扣
     if redis is not None:
-        cached = await _cache_get(redis, f"revoked:{token_hash}")
+        cached = await cache_get(redis, f"revoked:{token_hash}")
         if cached == "1":
             raise UnauthorizedError("Refresh token has been revoked")
 
@@ -147,7 +147,7 @@ async def refresh_tokens(
     # ── 將舊 refresh token hash 寫入快取，TTL 為剩餘過期時間
     if redis is not None:
         old_ttl = int((record.expires_at - now).total_seconds()) or 300
-        await _cache_setex(redis, f"revoked:{token_hash}", "1", ttl=old_ttl)
+        await cache_setex(redis, f"revoked:{token_hash}", "1", ttl=old_ttl)
 
     return _build_token_pair(user, new_refresh_token)
 
@@ -165,8 +165,11 @@ async def revoke_refresh_token(
         await repository.flush()
     # 同步寫入撤銷快取，TTL 為剩餘過期時間
     if redis is not None:
-        ttl = int((record.expires_at - datetime.now(UTC)).total_seconds()) or 300
-        await _cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)
+        # Check if token is already expired
+        if record.expires_at <= datetime.now(UTC):
+            return
+        ttl = max(0, int((record.expires_at - datetime.now(UTC)).total_seconds())) or 300
+        await cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)
 
 
 async def get_profile(db: AsyncSession, subject: str) -> UserRead:

@@ -40,7 +40,7 @@
   ```
 
 ## 技術棧
-- Python 3.10+
+- Python 3.13+
 - FastAPI + Uvicorn
 - PostgreSQL（主要資料來源 / source of truth）
 - SQLAlchemy 2.x async + asyncpg
@@ -158,7 +158,7 @@ mypy app tests
 pre-commit install
 pre-commit run --all-files
 ```
-- **Ruff**：負責 lint 與格式化（含 import 排序），目標 Python 3.10。
+- **Ruff**：負責 lint 與格式化（含 import 排序），目標 Python 3.13。
   - `per-file-ignores`：`migrations/**` 忽略 `UP035/UP007/I001`（Alembic 產生程式碼）。路由改用 `Annotated` 依賴，不再需要 `B008` 例外。
 - **mypy**：對 `app`、`tests` 進行靜態型別檢查（目前採較寬鬆的初始設定；`migrations/` 預設排除）。`app/main.py` 的 `redis.aclose()` 因 `types-redis` stub 落後而有 `# type: ignore[attr-defined]`。
 - **pre-commit**：提供提交前的基本檔案檢查與 ruff hooks。

@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 
@@ -42,7 +42,7 @@ class SecurityTests(unittest.TestCase):
         token = jwt.encode(
             {
                 "sub": "user-1",
-                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+                "exp": datetime.now(UTC) + timedelta(minutes=5),
             },
             security.settings.jwt_secret_key,
             algorithm=security.settings.jwt_algorithm,

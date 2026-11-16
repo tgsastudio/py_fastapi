@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,7 +32,7 @@ def make_user(
     user.hashed_password = hash_password(password)
     user.role = role
     user.is_active = is_active
-    user.created_at = datetime.now(timezone.utc)
+    user.created_at = datetime.now(UTC)
     user.updated_at = user.created_at
     return user
 
@@ -48,7 +48,7 @@ def make_refresh_record(
     record.id = 1
     record.user_id = user_id
     record.token_hash = hash_refresh_token(token)
-    record.expires_at = expires_at or (datetime.now(timezone.utc) + timedelta(days=1))
+    record.expires_at = expires_at or (datetime.now(UTC) + timedelta(days=1))
     record.revoked_at = revoked_at
     return record
 
@@ -60,7 +60,7 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_register_normalizes_email_and_hashes_password(self):
         async def assign_defaults(user: UserModel) -> None:
             user.id = 1
-            user.created_at = datetime.now(timezone.utc)
+            user.created_at = datetime.now(UTC)
             user.updated_at = user.created_at
 
         self.db.refresh.side_effect = assign_defaults
@@ -227,7 +227,7 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_refresh_rejects_expired_token(self):
         record = make_refresh_record(
-            expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)
+            expires_at=datetime.now(UTC) - timedelta(seconds=1)
         )
         with patch(
             "app.modules.auth.service.RefreshTokenRepository"
@@ -244,7 +244,7 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_refresh_replay_revokes_all_sessions(self):
         record = make_refresh_record(
-            revoked_at=datetime.now(timezone.utc) - timedelta(seconds=1)
+            revoked_at=datetime.now(UTC) - timedelta(seconds=1)
         )
         with patch(
             "app.modules.auth.service.RefreshTokenRepository"

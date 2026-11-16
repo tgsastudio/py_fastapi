@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -12,6 +13,7 @@ from app.core.security import (
     hash_refresh_token,
     verify_password_or_dummy,
 )
+from app.db.redis import _cache_get, _cache_setex
 from app.db.uow import UnitOfWork
 from app.modules.auth.models import RefreshTokenModel
 from app.modules.auth.repository import RefreshTokenRepository
@@ -102,12 +104,20 @@ async def issue_tokens(db: AsyncSession, user: UserModel) -> TokenPair:
     return _build_token_pair(user, refresh_token)
 
 
-async def refresh_tokens(db: AsyncSession, refresh_token: str) -> TokenPair:
+async def refresh_tokens(
+    db: AsyncSession, refresh_token: str, redis: Redis | None = None
+) -> TokenPair:
     now = datetime.now(timezone.utc)
+    token_hash = hash_refresh_token(refresh_token)
+
+    # ── Redis 快取：若已標記為撤銷，直接拒絕，避免 DB 查扣
+    if redis is not None:
+        cached = await _cache_get(redis, f"revoked:{token_hash}")
+        if cached == "1":
+            raise UnauthorizedError("Refresh token has been revoked")
+
     repository = RefreshTokenRepository(db)
-    record = await repository.get_by_hash(
-        hash_refresh_token(refresh_token), for_update=True
-    )
+    record = await repository.get_by_hash(token_hash, for_update=True)
     if record is None:
         raise UnauthorizedError("Invalid refresh token")
 
@@ -134,17 +144,31 @@ async def refresh_tokens(db: AsyncSession, refresh_token: str) -> TokenPair:
         record.revoked_at = now
         await repository.flush()
         await repository.add(new_record)
+    # ── 將舊 refresh token hash 寫入快取，TTL 為剩餘過期時間
+    if redis is not None:
+        old_ttl = int((record.expires_at - now).total_seconds()) or 300
+        await _cache_setex(redis, f"revoked:{token_hash}", "1", ttl=old_ttl)
+
     return _build_token_pair(user, new_refresh_token)
 
 
-async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> None:
+async def revoke_refresh_token(
+    db: AsyncSession, refresh_token: str, redis: Redis | None = None
+) -> None:
     repository = RefreshTokenRepository(db)
-    record = await repository.get_by_hash(hash_refresh_token(refresh_token))
+    token_hash = hash_refresh_token(refresh_token)
+    record = await repository.get_by_hash(token_hash)
     if record is None or record.revoked_at is not None:
         return
     async with UnitOfWork(db):
         record.revoked_at = datetime.now(timezone.utc)
         await repository.flush()
+    # 同步寫入撤銷快取，TTL 為剩餘過期時間
+    if redis is not None:
+        ttl = (
+            int((record.expires_at - datetime.now(timezone.utc)).total_seconds()) or 300
+        )
+        await _cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)
 
 
 async def get_profile(db: AsyncSession, subject: str) -> UserRead:

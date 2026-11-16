@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Response, status
 
-from app.api.deps import CurrentUserDep, SessionDep
+from app.api.deps import CurrentUserDep, RedisDep, SessionDep
 from app.api.schemas import (
     error_example,
     error_response,
@@ -108,8 +108,12 @@ async def login(payload: LoginRequest, db: SessionDep) -> TokenPair:
         422: VALIDATION_RESPONSE,
     },
 )
-async def refresh(payload: RefreshRequest, db: SessionDep) -> TokenPair:
-    return await auth_service.refresh_tokens(db, payload.refresh_token)
+async def refresh(
+    payload: RefreshRequest,
+    db: SessionDep,
+    redis: RedisDep,
+) -> TokenPair:
+    return await auth_service.refresh_tokens(db, payload.refresh_token, redis)
 
 
 @router.post(
@@ -126,8 +130,12 @@ async def refresh(payload: RefreshRequest, db: SessionDep) -> TokenPair:
     operation_id="auth_logout",
     responses={422: VALIDATION_RESPONSE},
 )
-async def logout(payload: LogoutRequest, db: SessionDep) -> Response:
-    await auth_service.revoke_refresh_token(db, payload.refresh_token)
+async def logout(
+    payload: LogoutRequest,
+    db: SessionDep,
+    redis: RedisDep,
+) -> Response:
+    await auth_service.revoke_refresh_token(db, payload.refresh_token, redis)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -153,5 +161,13 @@ async def logout(payload: LogoutRequest, db: SessionDep) -> Response:
         ),
     },
 )
-async def me(current_user: CurrentUserDep, db: SessionDep) -> UserRead:
+async def me(
+    current_user: CurrentUserDep,
+    db: SessionDep,
+    redis: RedisDep,
+) -> UserRead:
+    # 直接使用原有的 get_profile 查詢，保持邇一性
+    # (若未來希望加入 Redis 快取 is_active，可在這裡於呼叫 get_profile 前檢查
+    #  cache_key = f"user:active:{current_user.subject}"
+    #  並在管理員停用帳號時用 DEL 清除該 key)
     return await auth_service.get_profile(db, current_user.subject)

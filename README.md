@@ -1,139 +1,74 @@
 # py_fastapi
 
-FastAPI 電商後端範例：items CRUD（PostgreSQL + Redis 快取）與 JWT 認證（註冊、登入、refresh、登出、目前使用者）。
+FastAPI 電商後端範例（持續演進中）。提供 JWT 註冊/登入/refresh/登出/me 等認證流程，以及示範性 `items` CRUD 與 Redis 快取。專案採用模組化單體結構，強調分層、測試與自動化品質檢核。
 
-## 專案結構
+---
 
-```text
-app/
-  api/              # HTTP layer
-    v1/router.py    # /api/v1 aggregation
-    deps.py         # shared dependencies (SessionDep, RedisDep, auth)
-    errors.py       # exception handlers / unified error format
-    health.py       # /health/live, /health/ready
-    middleware.py   # request-id + access log
-  core/             # settings, logging, exceptions, pagination, security
-  db/               # engine/session/cache + repository/UoW
-  modules/          # domain modules
-    items/
-      router.py     # HTTP endpoints
-      schemas.py    # request/response schemas
-      models.py     # SQLAlchemy model
-      repository.py # data access
-      service.py    # business logic + cache
-    users/
-      models.py     # UserModel
-      schemas.py    # UserCreate / UserRead
-      repository.py # data access
-    auth/
-      router.py     # register / login / refresh / logout / me
-      schemas.py    # login + token schemas
-      models.py     # RefreshTokenModel
-      repository.py # refresh token data access
-      service.py    # password verification + token lifecycle
-  main.py           # FastAPI application factory
-migrations/         # Alembic database migrations
-```
+## 快速開始
 
-## 本機啟動
-
-需要 Python 3.13.x、PostgreSQL 和 Redis。
-請在 `.env` 設定實際連線資訊；若 API 跑在容器內，資料庫和 Redis host
-應使用你 Compose 網路中的服務名稱或容器別名，而不是 `localhost`。
+- Python 3.13.x
+- PostgreSQL + Redis
+- 虛擬環境
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload
+# 或相容入口
+uvicorn main:app --reload
 ```
 
-API 文件在 `http://127.0.0.1:8000/docs`。
-舊的啟動方式 `uvicorn main:app --reload` 也保留可用。
-`.env.example` 是範本，首次設定時複製為 `.env`（Linux/macOS 使用
-`cp .env.example .env`；Windows PowerShell 使用 `Copy-Item .env.example .env`）。
-若已有 `.env`，請勿覆蓋。
+API 文件：`http://127.0.0.1:8000/docs`  
+（老方式 `uvicorn main:app --reload` 仍可用）
 
-`.env` 和 Compose 中的預設帳密僅供本機開發，部署時請改用安全的密鑰管理方式。
-目前範例不會自動建立資料表，請在啟動 API 前執行 Alembic migration。
+>.env.example 是範本，首次請複製為 .env（勿覆蓋既有 .env）。`.env` 中的預設帳密與 host 僅供本機開發，部署時請改用安全的密鑰管理方式。
 
-## Container
+> 本 repo 僅包含應用程式碼（`app/`、`migrations/`、`tests/` 等）。Compose、Dockerfile 與部署設定由**環境專案**負責，不在此處。
 
-本 repo 只包含應用程式碼；Compose、Dockerfile 與部署設定屬於**獨立的環境專案**，不放在這裡。
-若環境專案以本目錄作為 build context，請將 API 服務的 build context 指向本專案根目錄，
-並由環境專案提供 Dockerfile（`COPY requirements.txt .` 會從 build context 讀取依賴清單）。
-API 容器需透過環境變數取得 `DATABASE_URL` 和 `REDIS_URL`。
-建置 API 映像後請先執行 Alembic migration。
+---
 
-## Auth API
+## 專案結構概述
 
-| Method | Path | 說明 |
-| --- | --- | --- |
-| `POST` | `/api/v1/auth/register` | 註冊（email + password） |
-| `POST` | `/api/v1/auth/login` | 登入，取得 access / refresh token |
-| `POST` | `/api/v1/auth/refresh` | 用 refresh token 換新的一組 token（rotation） |
-| `POST` | `/api/v1/auth/logout` | 撤銷 refresh token（idempotent，回 204） |
-| `GET` | `/api/v1/auth/me` | 取得目前使用者（需 Bearer access token） |
+專案採用**模組化單體**，主要區域說明如下（僅供瞭解，不列出每個檔案）：
 
-註冊：
+- `app/`：FastAPI 應用工廠、中間件、例外、路由聚合
+- `api/v1/`：各模組路由匯總（`auth`、`items`、`health`）
+- `core/`：設定、例外、安全、分頁工具
+- `modules/`：領域模組（`auth`、`users`、`items`），每個模組自帶 `router`、`schemas`、`models`、`repository`、`service`
+- `db/`：SQLAlchemy 引擎、Session、Redis 連線、Repository 與 UnitOfWork
+- `migrations/`：Alembic 遷移腳本
 
-```json
-{
-  "email": "user@example.com",
-  "password": "StrongPass123!"
-}
-```
+> 詳細來源碼結構請參閱 `AGENTS.md` 或各模組底下的說明。
 
-登入：
+---
 
-```json
-{
-  "email": "user@example.com",
-  "password": "StrongPass123!"
-}
-```
+## 開發工作流
 
-登入成功回應：
+- **Lint/格式化**：`ruff check .` / `ruff format .`
+- **型別檢查**：`mypy app tests`
+- **單元測試**：`python -m unittest discover -s tests -p "test_*.py"`
+- **提交訊息**：請使用 Conventional Commits 前綴（`feat:`, `fix:`, `refactor:`, `test:`, `docs:` 等）
+- **程式碼原則**：
+  - 分層職責：route 做驗證與 Depends，service 做業務邏輯，repository 做資料存取，UoW 包裝寫入交易
+  - 快取：items 使用 version-based Redis 快取，60 秒 TTL
+  - 認證：JWT HS256 access token + SHA-256 hash refresh token，支援 rotation 與 replay detection
+  - 健康檢查：`/health/live`（存活）、`/health/ready`（就緒，檢查 DB/Redis，失敗回 503）
 
-```json
-{
-  "access_token": "<jwt>",
-  "refresh_token": "<opaque-token>",
-  "token_type": "bearer",
-  "expires_in": 1800,
-  "refresh_expires_in": 604800
-}
-```
+---
 
-呼叫受保護端點：
+## API 文件
 
-```bash
-curl -H "Authorization: Bearer <access_token>" \
-  http://localhost:8000/api/v1/auth/me
-```
+- 官方/OpenAPI 文件請直接參考 `http://127.0.0.1:8000/docs`。
+- 本 README 僅提供啟動與開發流程說明，不列出完整 API 列表（避免與 OpenAPI 重複、隨項目增長而失效）。
 
-刷新 token：
+---
 
-```json
-{
-  "refresh_token": "<refresh-token>"
-}
-```
+## 環境變數
 
-登出時傳入相同的 `refresh_token` 即可；重複登出仍回 204。
-
-### Token 設計
-
-- **Access token**：JWT（預設 HS256），claims 含 `sub`、`type=access`、`scopes`、`iat`、`exp`、`jti`；預設 30 分鐘。
-- **Refresh token**：opaque 隨機字串，資料庫只存 SHA-256 hash；預設 7 天。
-- **Rotation**：每次 refresh 會撤銷舊 refresh token 並簽發新的一組。
-- **Replay detection**：已撤銷的 refresh token 再次使用時，撤銷該使用者所有有效 refresh token 並回 401。
-- **Logout**：撤銷 refresh token；access token 為 stateless，仍會在原到期時間前有效。
-- **角色 scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`。目前 `items` 端點仍公開，尚未強制 scopes。
-- **密碼**：Argon2id；最短 `PASSWORD_MIN_LENGTH`（預設 8）、最長 128。email 以小寫儲存與查詢。
-
-相關環境變數：
+>.env.example 是範本，首次請執行 `cp .env.example .env`（Linux/macOS）或 `Copy-Item .env.example .env`（PowerShell）。
+> 已有 `.env` 勿覆蓋。非 local 環境請務必替換 `JWT_SECRET_KEY`，否則啟動時會拒絕服務。
 
 ```text
 JWT_SECRET_KEY=dev-insecure-secret-change-me-please-override
@@ -143,40 +78,15 @@ REFRESH_TOKEN_EXPIRE_DAYS=7
 PASSWORD_MIN_LENGTH=8
 ```
 
-> 非 local 環境必須更換 `JWT_SECRET_KEY`，否則啟動時會拒絕服務。
-> 資料表由 Alembic 建立：啟動前請執行 `alembic upgrade head`（會建立 `users` 與 `refresh_tokens`）。
+---
 
-## Items API
+## License
 
-| Method | Path | 說明 |
-| --- | --- | --- |
-| `POST` | `/api/v1/items` | 建立 item |
-| `GET` | `/api/v1/items?limit=50&offset=0` | 分頁列出 items |
-| `GET` | `/api/v1/items/{item_id}` | 取得單一 item |
-| `PUT` | `/api/v1/items/{item_id}` | 完整更新 item |
-| `DELETE` | `/api/v1/items/{item_id}` | 刪除 item |
-| `GET` | `/health` | 健康檢查（相容別名） |
-| `GET` | `/health/live` | 存活檢查 |
-| `GET` | `/health/ready` | 就緒檢查（DB/Redis） |
+本專案僅作為示範與學習用途，詳細授權條款請參閱 LICENSE 檔案（若有的話）。
 
-列表回應格式：
+---
 
-```json
-{
-  "items": [{"id": 1, "name": "筆記本", "description": "一本空白筆記本"}],
-  "total": 1,
-  "limit": 50,
-  "offset": 0
-}
-```
+### 變更記錄
 
-建立或更新時傳入：
-
-```json
-{
-  "name": "筆記本",
-  "description": "一本空白筆記本"
-}
-```
-
-Redis 快取列表和單筆讀取 60 秒；新增、更新、刪除後會清除相關快取。
+- 說明文字移除冗長的檔案清單與 API 端點表格，改採模組化概述說明。
+- API 文件請直接參考 Swagger UI (`/docs`) 与 OpenAPI JSON (`/openapi.json`)，以避免隨項目增長而失效。

@@ -6,13 +6,17 @@ FastAPI CRUD 範例，使用 PostgreSQL 儲存資料，並使用 Redis 快取讀
 
 ```text
 app/
-  api/routes/       # HTTP endpoints
-  core/             # application settings
+  api/              # HTTP layer
+    v1/routes/      # versioned HTTP endpoints
+    deps.py         # shared dependencies (SessionDep, RedisDep)
+    errors.py       # exception handlers / error format
+    health.py       # /health/live, /health/ready
+  core/             # application settings, logging, exceptions
   db/               # PostgreSQL and Redis connections
   models/           # SQLAlchemy models
   schemas/          # request/response schemas
   services/         # CRUD logic and cache invalidation
-  main.py           # FastAPI application
+  main.py           # FastAPI application factory
 migrations/         # Alembic database migrations
 ```
 
@@ -41,20 +45,23 @@ API 文件在 `http://127.0.0.1:8000/docs`。
 
 ## Container
 
-Compose 和 Dockerfile 可放在本專案以外。請將 API 服務的 build context 指向本專案根目錄；
-Dockerfile 的 `COPY requirements.txt .` 會從 build context 讀取依賴清單。
-API 容器需透過 `.env` 或環境變數取得 `DATABASE_URL` 和 `REDIS_URL`。
+本 repo 只包含應用程式碼；Compose、Dockerfile 與部署設定屬於**獨立的環境專案**，不放在這裡。
+若環境專案以本目錄作為 build context，請將 API 服務的 build context 指向本專案根目錄，
+並由環境專案提供 Dockerfile（`COPY requirements.txt .` 會從 build context 讀取依賴清單）。
+API 容器需透過環境變數取得 `DATABASE_URL` 和 `REDIS_URL`。
 建置 API 映像後請先執行 Alembic migration。
 
 ## Items API
 
 | Method | Path | 說明 |
 | --- | --- | --- |
-| `POST` | `/items` | 建立 item |
-| `GET` | `/items` | 列出所有 items |
-| `GET` | `/items/{item_id}` | 取得單一 item |
-| `PUT` | `/items/{item_id}` | 完整更新 item |
-| `DELETE` | `/items/{item_id}` | 刪除 item |
+| `POST` | `/api/v1/items` | 建立 item |
+| `GET` | `/api/v1/items` | 列出所有 items |
+| `GET` | `/api/v1/items/{item_id}` | 取得單一 item |
+| `PUT` | `/api/v1/items/{item_id}` | 完整更新 item |
+| `DELETE` | `/api/v1/items/{item_id}` | 刪除 item |
+| `GET` | `/health/live` | 存活檢查 |
+| `GET` | `/health/ready` | 就緒檢查（DB/Redis） |
 
 建立或更新時傳入：
 

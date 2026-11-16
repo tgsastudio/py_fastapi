@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from app.api.routes.items import router as items_router
+from app.api.errors import register_exception_handlers
+from app.api.health import router as health_router
+from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.logging import configure_logging
 from app.db.session import engine
 
 
@@ -21,10 +25,29 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
-app = FastAPI(title="FastAPI CRUD Example", lifespan=lifespan)
-app.include_router(items_router)
+def create_app() -> FastAPI:
+    configure_logging()
+
+    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+    if settings.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+    register_exception_handlers(app)
+    app.include_router(health_router)
+    app.include_router(api_router)
+
+    @app.get("/")
+    def root():
+        return {"message": "Hello FastAPI你好?"}
+
+    return app
 
 
-@app.get("/")
-def root():
-    return {"message": "Hello FastAPI你好?"}
+app = create_app()

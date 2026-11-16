@@ -11,6 +11,7 @@
 - **程式碼與環境是分開的專案。** 本 repo 只包含應用程式碼（`app/`、`migrations/`、`tests/`、設定檔等）。
 - **不要**在此 repo 新增或維護 Dockerfile、docker-compose、`.dockerignore`、部署/雲端設定、CI pipeline 等環境或基礎設施檔案；這些由另一個「環境專案」負責。
 - 若發現需要環境相關調整，只提出建議與需求，不要直接在本 repo 實作。
+- **變更 `requirements.txt` 後，必須請環境專案重建映像**（容器只會在 build 時安裝依賴，不會自動更新；否則會出現 `ModuleNotFoundError` 重啟迴圈）。
 
 ## 協作偏好
 - 與使用者討論時**一次只問一個問題、一步一步慢慢來**，避免一次提出大量問題。
@@ -53,22 +54,30 @@
 app/
   main.py                 # create_app() 工廠、lifespan、middleware、router 註冊
   api/
-    v1/router.py          # /api/v1 聚合 router
-    v1/routes/            # 版本化 HTTP endpoints（驗證、注入、錯誤轉換）
-    deps.py               # 共用依賴：SessionDep、RedisDep（Annotated）
-    errors.py             # 例外處理器與統一錯誤格式
+    v1/router.py          # /api/v1 聚合各模組 router
+    deps.py               # SessionDep、RedisDep、CurrentUserDep、require_scopes
+    errors.py             # 例外處理器與統一錯誤格式（含 DB/未處理例外）
     health.py             # /health/live、/health/ready
+    middleware.py         # request-id + access log
   core/
     config.py             # Settings（.env）
     logging.py            # logging 設定
-    exceptions.py         # AppError / NotFoundError 等
+    exceptions.py         # AppError / NotFoundError / UnauthorizedError 等
+    pagination.py         # PageParams、Page[T]
+    security.py           # 密碼雜湊、JWT 建立/解碼、CurrentUser
   db/
     base.py               # SQLAlchemy DeclarativeBase
     session.py            # async engine、SessionLocal、get_db
     redis.py              # get_redis（app.state.redis）
-  models/                 # ORM models
-  schemas/                # Pydantic request/response schemas
-  services/               # 業務邏輯、DB commit、快取讀寫/失效
+    repository.py         # BaseRepository（通用資料存取）
+    uow.py                # UnitOfWork（交易邊界）
+  modules/                # 依領域分模組（modular monolith）
+    items/
+      router.py           # HTTP endpoints
+      schemas.py          # Pydantic request/response
+      models.py           # ORM model
+      repository.py       # 資料存取
+      service.py          # 業務邏輯、快取讀寫/失效
 migrations/               # Alembic（env.py、versions/）
 tests/                    # 測試
 main.py                   # 相容入口（re-export app.main:app）
@@ -148,42 +157,45 @@ pre-commit run --all-files
 
 ## 架構與慣例
 
-### API 慣例（Phase 1）
-- 路由置於 `app/api/v1/routes/`，對外路徑為 `/api/v1/...`；新增版本時建立 `app/api/v2/` 並在 `create_app()` 註冊。
-- 依賴使用 `Annotated`（`SessionDep`、`RedisDep`），避免把 `Depends(...)` 放在參數預設值。
-- Service 回傳 `None`/`False` 時，route 拋出 `NotFoundError`；由 `app/api/errors.py` 轉成統一錯誤格式。
-- 錯誤格式：`{"error": {"code", "message", "details"}}`；請求驗證錯誤為 422 `validation_error`。
-- 健康檢查：`/health/live`（存活）、`/health/ready`（檢查 DB/Redis，失敗回 503）。
+### API 與架構慣例（Phase A–D）
+- **模組化單體**：每個領域放 `app/modules/<domain>/`（router/schemas/models/repository/service），由 `app/api/v1/router.py` 聚合；對外路徑為 `/api/v1/...`。新增版本時建立 `app/api/v2/` 並在 `create_app()` 註冊。
+- **依賴注入**：使用 `Annotated`（`SessionDep`、`RedisDep`、`CurrentUserDep`），避免把 `Depends(...)` 放在參數預設值。
+- **資料存取**：service 透過 `repository`（`app/db/repository.py`）操作 DB；寫入以 `UnitOfWork`（`app/db/uow.py`）包住交易，成功才 commit、例外則 rollback。
+- **分頁**：列表端點使用 `PageParamsDep` 與 `Page[T]`（`app/core/pagination.py`），回應含 `items/total/limit/offset`。
+- **錯誤處理**：route 拋出 `AppError` 子類（如 `NotFoundError`）；`app/api/errors.py` 轉成 `{"error": {"code", "message", "details"}}`。`IntegrityError` → 409、未處理例外 → 500，驗證錯誤 → 422。
+- **橫切層**：`RequestContextMiddleware` 產生 `X-Request-ID` 並記錄 access log。
+- **安全**：`app/core/security.py` 提供 Argon2 密碼雜湊與 JWT；`get_current_user` / `require_scopes` 可套用到需要驗證的端點（目前 `items` 示範未強制）。
+- **健康檢查**：`/health`（相容別名）、`/health/live`（存活）、`/health/ready`（DB/Redis，失敗回 503）。
 
 ### 生命週期與依賴
-- `settings` 與 async engine 在 import 時建立；設定包含 `APP_NAME`、`APP_ENV`、`DEBUG`、`LOG_LEVEL`、`CORS_ORIGINS`、`DATABASE_URL`、`REDIS_URL`（未設定時使用預設值，`.env` 其他鍵忽略）。
+- `settings` 與 async engine 在 import 時建立；設定包含 `APP_NAME`、`APP_ENV`、`DEBUG`、`LOG_LEVEL`、`CORS_ORIGINS`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET_KEY`、`JWT_ALGORITHM`、`ACCESS_TOKEN_EXPIRE_MINUTES`（未設定時使用預設值，`.env` 其他鍵忽略）。非 local 環境若仍用預設 JWT secret 會拒絕啟動。
 - Redis client 於 lifespan 建立並存於 `app.state.redis`；啟動時需 `ping` 成功才會開始服務。
 - 每個請求建立一個 `AsyncSession`（`get_db` 只 yield session，不負責 commit），`expire_on_commit=False`；Redis 為共用 client。
 
 ### 請求邊界與分層
 - **Route**：負責請求/回應驗證、依賴注入；service 回傳 `None`/`False` 時拋出 `NotFoundError`，由例外處理器轉為統一 404 格式；不處理資料庫交易細節。
-- **Service**：負責業務邏輯與 `commit`，不拋出 `HTTPException`。
+- **Service**：負責業務邏輯；透過 repository 存取 DB，寫入用 `UnitOfWork` 管理交易（成功 commit、例外 rollback），不拋出 `HTTPException`。
 - **DB/Model**：PostgreSQL 為唯一事實來源；Redis 僅作讀取快取。
 
 ### 快取規則（`items` 示範實作，現行）
 > 以下為 `items` 範例目前採用的作法，供參考；未來功能可依需求採用不同的快取鍵設計與失效策略。
 
 - 資料 key TTL 60 秒；版本 key 不設過期，空版本視為 `0`。
-  - 列表：`items:list:version` → `items:list:{version}`
+  - 列表：`items:list:version` → `items:list:{version}:{limit}:{offset}`
   - 單筆：`items:{id}:version` → `items:{id}:{version}`
 - 讀取：先查版本與快取，命中則回傳；未命中查 DB 後寫入快取（Redis 不可用時降級查 DB）。
 - 寫入：DB `commit` 成功後以 `INCR` 推進版本使舊快取失效。
   - `create`：推進列表版本
   - `update` / `delete`：同時推進列表與該 id 版本
 - 不主動刪除舊資料 key，不快取「不存在」結果；`INCR` 失敗時舊版本資料最多可能再被讀取約 60 秒（依 TTL）。
-- 變更快取策略時，需同步檢視對應的 service 與相關測試（目前示範為 `app/services/items.py`）。
+- 變更快取策略時，需同步檢視對應的 service 與相關測試（目前示範為 `app/modules/items/service.py`）。
 
 ### 資料與 API 注意事項（`items` 示範實作，現行）
 > 以下僅描述 `items` 示範範例的現況，不作為未來所有資源的固定規格。
 
 - `items` 資料表欄位：`id`、`name`、`description`。
 - `description` 的空字串預設同時存在於 ORM 與 Pydantic；migration 為 `NOT NULL` 且無 server default。
-- `PUT /items/{item_id}` 於示範中使用 `ItemCreate` 進行整筆覆寫；未提供的 `description` 會變為 `""`。
+- `PUT /api/v1/items/{item_id}` 於示範中使用 `ItemCreate` 進行整筆覆寫；未提供的 `description` 會變為 `""`。
 - Alembic 連線 URL 來自 `settings.database_url`。
 
 ## 變更時的檢查清單
@@ -192,9 +204,9 @@ pre-commit run --all-files
 - 新增模組時：遵循既有分層與命名風格，避免將 HTTP/交易職責混入錯誤層級。
 
 ## 後續規劃（待補充）
-- **目前進度**：Phase 1 完成（API v1 版本化、`create_app()`、統一錯誤格式、健康檢查、CORS、`.editorconfig`/`.gitattributes`）；下一步待規劃。
+- **目前進度**：Phase A–D 完成（領域模組化、Repository/UoW、橫切層與錯誤完整性、安全機制）；下一步待規劃。
 - 電商領域功能與優先順序：待規劃
-- API 慣例（版本化、分頁/排序、錯誤格式等）：待確認
+- API 慣例：版本化、分頁、錯誤格式已完成；排序/過濾/搜尋待規劃
 - 程式碼品質工具：已初步設定（Ruff/mypy/pre-commit）；CI 整合由獨立的環境專案負責。
 - 部署與環境策略（Compose/Dockerfile/多環境設定）：由獨立的環境專案負責，不在本 repo。
 - 協作流程（分支、commit、PR 規範）：待確認

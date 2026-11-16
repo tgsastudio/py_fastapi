@@ -7,15 +7,20 @@ FastAPI CRUD 範例，使用 PostgreSQL 儲存資料，並使用 Redis 快取讀
 ```text
 app/
   api/              # HTTP layer
-    v1/routes/      # versioned HTTP endpoints
-    deps.py         # shared dependencies (SessionDep, RedisDep)
-    errors.py       # exception handlers / error format
+    v1/router.py    # /api/v1 aggregation
+    deps.py         # shared dependencies (SessionDep, RedisDep, auth)
+    errors.py       # exception handlers / unified error format
     health.py       # /health/live, /health/ready
-  core/             # application settings, logging, exceptions
-  db/               # PostgreSQL and Redis connections
-  models/           # SQLAlchemy models
-  schemas/          # request/response schemas
-  services/         # CRUD logic and cache invalidation
+    middleware.py   # request-id + access log
+  core/             # settings, logging, exceptions, pagination, security
+  db/               # engine/session/cache + repository/UoW
+  modules/          # domain modules (e.g. items)
+    items/
+      router.py     # HTTP endpoints
+      schemas.py    # request/response schemas
+      models.py     # SQLAlchemy model
+      repository.py # data access
+      service.py    # business logic + cache
   main.py           # FastAPI application factory
 migrations/         # Alembic database migrations
 ```
@@ -56,12 +61,24 @@ API 容器需透過環境變數取得 `DATABASE_URL` 和 `REDIS_URL`。
 | Method | Path | 說明 |
 | --- | --- | --- |
 | `POST` | `/api/v1/items` | 建立 item |
-| `GET` | `/api/v1/items` | 列出所有 items |
+| `GET` | `/api/v1/items?limit=50&offset=0` | 分頁列出 items |
 | `GET` | `/api/v1/items/{item_id}` | 取得單一 item |
 | `PUT` | `/api/v1/items/{item_id}` | 完整更新 item |
 | `DELETE` | `/api/v1/items/{item_id}` | 刪除 item |
+| `GET` | `/health` | 健康檢查（相容別名） |
 | `GET` | `/health/live` | 存活檢查 |
 | `GET` | `/health/ready` | 就緒檢查（DB/Redis） |
+
+列表回應格式：
+
+```json
+{
+  "items": [{"id": 1, "name": "筆記本", "description": "一本空白筆記本"}],
+  "total": 1,
+  "limit": 50,
+  "offset": 0
+}
+```
 
 建立或更新時傳入：
 

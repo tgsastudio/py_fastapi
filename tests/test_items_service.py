@@ -7,58 +7,82 @@ from unittest.mock import AsyncMock, MagicMock
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.schemas.item import ItemCreate, ItemRead
-from app.services import items
+from app.core.pagination import PageParams
+from app.modules.items import service as items
+from app.modules.items.models import ItemModel
+from app.modules.items.schemas import ItemCreate, ItemRead
 
 
 def make_item(item_id: int, name: str = "測試商品", description: str = "測試描述"):
     return SimpleNamespace(id=item_id, name=name, description=description)
 
 
+def make_list_result(rows):
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = rows
+    return result
+
+
+def make_count_result(total: int):
+    result = MagicMock()
+    result.scalar_one.return_value = total
+    return result
+
+
 class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.db = AsyncMock(spec=AsyncSession)
         self.redis = AsyncMock()
+        self.page = PageParams(limit=50, offset=0)
 
-    async def test_list_items_returns_cached_items_without_querying_database(self):
-        cached_items = [
-            {"id": 1, "name": "測試商品", "description": "測試描述"},
-        ]
-        self.redis.get.side_effect = ["2", json.dumps(cached_items, ensure_ascii=False)]
+    async def test_list_items_returns_cached_page_without_querying_database(self):
+        cached_page = {
+            "items": [{"id": 1, "name": "測試商品", "description": "測試描述"}],
+            "total": 1,
+            "limit": 50,
+            "offset": 0,
+        }
+        self.redis.get.side_effect = ["2", json.dumps(cached_page, ensure_ascii=False)]
 
-        result = await items.list_items(self.db, self.redis)
+        result = await items.list_items(self.db, self.redis, self.page)
 
-        self.assertEqual([item.model_dump() for item in result], cached_items)
+        self.assertEqual(
+            [item.model_dump() for item in result.items], cached_page["items"]
+        )
+        self.assertEqual(result.total, 1)
         self.db.execute.assert_not_awaited()
         self.redis.set.assert_not_awaited()
 
     async def test_list_items_queries_database_and_caches_result_on_miss(self):
         self.redis.get.side_effect = ["0", None]
-        query_result = MagicMock()
-        query_result.scalars.return_value.all.return_value = [make_item(1)]
-        self.db.execute.return_value = query_result
+        self.db.execute.side_effect = [
+            make_list_result([make_item(1)]),
+            make_count_result(1),
+        ]
 
-        result = await items.list_items(self.db, self.redis)
+        result = await items.list_items(self.db, self.redis, self.page)
 
-        self.assertEqual([item.id for item in result], [1])
-        self.db.execute.assert_awaited_once()
+        self.assertEqual([item.id for item in result.items], [1])
+        self.assertEqual(result.total, 1)
+        self.assertEqual(self.db.execute.await_count, 2)
         self.redis.set.assert_awaited_once_with(
-            "items:list:0",
-            json.dumps([result[0].model_dump(mode="json")]),
+            "items:list:0:50:0",
+            result.model_dump_json(),
             ex=items.CACHE_TTL_SECONDS,
         )
 
     async def test_list_items_falls_back_to_database_when_redis_is_unavailable(self):
         self.redis.get.side_effect = RedisError("Redis unavailable")
-        query_result = MagicMock()
-        query_result.scalars.return_value.all.return_value = [make_item(1)]
-        self.db.execute.return_value = query_result
+        self.db.execute.side_effect = [
+            make_list_result([make_item(1)]),
+            make_count_result(1),
+        ]
 
         with self.assertLogs(items.logger, level=logging.WARNING):
-            result = await items.list_items(self.db, self.redis)
+            result = await items.list_items(self.db, self.redis, self.page)
 
-        self.assertEqual([item.id for item in result], [1])
-        self.db.execute.assert_awaited_once()
+        self.assertEqual([item.id for item in result.items], [1])
+        self.assertEqual(self.db.execute.await_count, 2)
         self.redis.set.assert_not_awaited()
 
     async def test_get_item_returns_cached_item_without_database_lookup(self):
@@ -78,7 +102,7 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
         result = await items.get_item(self.db, self.redis, 7)
 
         self.assertEqual(result.id, 7)
-        self.db.get.assert_awaited_once_with(items.ItemModel, 7)
+        self.db.get.assert_awaited_once_with(ItemModel, 7)
         self.redis.set.assert_awaited_once_with(
             "items:7:0",
             result.model_dump_json(),
@@ -112,6 +136,7 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.db.add.assert_called_once()
+        self.db.flush.assert_awaited_once()
         self.db.commit.assert_awaited_once()
         self.db.refresh.assert_awaited_once()
         self.redis.incr.assert_awaited_once_with(items.LIST_VERSION_KEY)
@@ -124,6 +149,7 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.name, "更新商品")
         self.assertEqual(result.description, "更新描述")
+        self.db.flush.assert_awaited_once()
         self.db.commit.assert_awaited_once()
         self.redis.incr.assert_has_awaits(
             [
@@ -153,6 +179,7 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(result)
         self.db.delete.assert_awaited_once()
+        self.db.flush.assert_awaited_once()
         self.db.commit.assert_awaited_once()
         self.redis.incr.assert_has_awaits(
             [

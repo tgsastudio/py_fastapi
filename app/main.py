@@ -6,6 +6,7 @@ from redis.asyncio import Redis
 
 from app.api.errors import register_exception_handlers
 from app.api.health import router as health_router
+from app.api.middleware import RequestContextMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
+    app.add_middleware(RequestContextMiddleware)
     if settings.cors_origin_list:
         app.add_middleware(
             CORSMiddleware,

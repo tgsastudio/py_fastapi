@@ -10,6 +10,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["health"])
 
 
+@router.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 @router.get("/health/live")
 async def live() -> dict[str, str]:
     return {"status": "ok"}

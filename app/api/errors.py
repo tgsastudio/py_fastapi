@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AppError
 
@@ -18,9 +19,15 @@ def _error_payload(code: str, message: str, details: Any = None) -> dict[str, An
 async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, AppError):
         raise exc
+    headers = (
+        {"WWW-Authenticate": "Bearer"}
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED
+        else None
+    )
     return JSONResponse(
         status_code=exc.status_code,
         content=_error_payload(exc.code, exc.message, jsonable_encoder(exc.details)),
+        headers=headers,
     )
 
 
@@ -37,6 +44,26 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     )
 
 
+async def integrity_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, IntegrityError):
+        raise exc
+    logger.warning("Database integrity error: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content=_error_payload("conflict", "Database constraint violated"),
+    )
+
+
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("Unhandled exception", exc_info=exc)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content=_error_payload("internal_error", "Internal server error"),
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(IntegrityError, integrity_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)

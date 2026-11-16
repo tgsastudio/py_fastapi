@@ -1,6 +1,9 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "dev-insecure-secret-change-me-please-override"
 
 
 class Settings(BaseSettings):
@@ -19,6 +22,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://app:app@localhost:5432/app"
     redis_url: str = "redis://localhost:6379/0"
 
+    jwt_secret_key: str = DEFAULT_JWT_SECRET
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [
@@ -28,6 +35,14 @@ class Settings(BaseSettings):
     @property
     def is_local(self) -> bool:
         return self.app_env.lower() in {"local", "dev", "development", "test"}
+
+    @model_validator(mode="after")
+    def _reject_insecure_jwt_secret(self) -> "Settings":
+        if not self.is_local and self.jwt_secret_key == DEFAULT_JWT_SECRET:
+            raise ValueError(
+                "JWT_SECRET_KEY must be configured outside local environments"
+            )
+        return self
 
 
 @lru_cache

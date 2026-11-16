@@ -50,7 +50,9 @@ async def list_items(db: AsyncSession, redis: Redis) -> list[ItemRead]:
         try:
             cached = await redis.get(cache_key)
         except RedisError:
-            logger.warning("Redis unavailable while reading item list cache", exc_info=True)
+            logger.warning(
+                "Redis unavailable while reading item list cache", exc_info=True
+            )
             cached = None
         if cached is not None:
             return [ItemRead.model_validate(item) for item in json.loads(cached)]
@@ -65,7 +67,9 @@ async def list_items(db: AsyncSession, redis: Redis) -> list[ItemRead]:
                 ex=CACHE_TTL_SECONDS,
             )
         except RedisError:
-            logger.warning("Redis unavailable while writing item list cache", exc_info=True)
+            logger.warning(
+                "Redis unavailable while writing item list cache", exc_info=True
+            )
     return items
 
 

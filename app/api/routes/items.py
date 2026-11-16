@@ -35,7 +35,9 @@ async def get_item(
 ):
     item = await item_service.get_item(db, redis, item_id)
     if item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Item not found"
+        )
     return item
 
 
@@ -48,7 +50,9 @@ async def update_item(
 ):
     updated_item = await item_service.update_item(db, redis, item_id, item)
     if updated_item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Item not found"
+        )
     return updated_item
 
 
@@ -60,5 +64,7 @@ async def delete_item(
 ):
     deleted = await item_service.delete_item(db, redis, item_id)
     if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Item not found"
+        )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

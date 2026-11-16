@@ -16,7 +16,8 @@ async def lifespan(app: FastAPI):
         await redis.ping()
         yield
     finally:
-        await redis.aclose()
+        # types-redis stub 尚未包含 aclose
+        await redis.aclose()  # type: ignore[attr-defined]
         await engine.dispose()
 
 

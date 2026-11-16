@@ -1,0 +1,157 @@
+# AGENTS.md
+
+本檔案提供 AI agent 在此專案中協作開發時的專案指引。請在修改程式前先理解現有架構與慣例，並以此為基礎逐步演進。
+
+## 專案定位
+- **類型**：電商相關後端專案（持續演進中）。
+- **用途**：主要提供後端 API 給前端使用。
+- **現況**：目前僅有 `items` 系列 API 作為示範性程式碼，用於展示基本分層與快取作法；**不代表未來所有功能的領域模型或 API 設計**。後續功能與實際資料結構尚待規劃，新增功能時請依需求設計並適時更新本文件。
+
+## 協作偏好
+- 與使用者討論時**一次只問一個問題、一步一步慢慢來**，避免一次提出大量問題。
+- 不確定需求時先確認，不要自行假設後大幅改動。
+
+## 技術棧
+- Python 3.10+
+- FastAPI + Uvicorn
+- PostgreSQL（主要資料來源 / source of truth）
+- SQLAlchemy 2.x async + asyncpg
+- Redis（讀取快取）
+- Pydantic v2 / pydantic-settings
+- Alembic（資料庫 migration）
+- 測試：`unittest`（`IsolatedAsyncioTestCase` + mock）
+
+## 目錄結構（核心）
+```text
+app/
+  main.py                 # FastAPI app、lifespan、router 註冊
+  api/routes/             # HTTP endpoints（驗證、依賴注入、錯誤轉換）
+  core/config.py          # Settings（.env）
+  db/base.py              # SQLAlchemy DeclarativeBase
+  db/session.py           # async engine、SessionLocal、get_db
+  db/redis.py             # get_redis（app.state.redis）
+  models/                 # ORM models
+  schemas/                # Pydantic request/response schemas
+  services/               # 業務邏輯、DB commit、快取讀寫/失效
+migrations/               # Alembic（env.py、versions/）
+tests/                    # 測試
+main.py                   # 相容入口（re-export app.main:app）
+```
+
+## 本機開發與常用指令
+> 實際連線資訊請以 `.env` 為準；可由 `.env.example` 複製（勿覆蓋既有 `.env`）。`.env.example` 預設值僅供本機開發。
+
+```bash
+# 建立虛擬環境與安裝依賴
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+# 套用資料庫 migration（啟動前需先完成；不會自動建表）
+alembic upgrade head
+
+# 啟動 API（擇一）
+uvicorn app.main:app --reload
+# 或相容入口
+uvicorn main:app --reload
+```
+- API 文件：`http://127.0.0.1:8000/docs`
+- 容器內執行時，`DATABASE_URL`/`REDIS_URL` 的 host 應使用 Compose 網路中的服務名稱或別名（不可用 `localhost`）。
+
+### WSL2 開發環境
+- 專案位於 Windows `D:\dev\projects\py_fastapi`，在 WSL 對應路徑為 `/mnt/d/dev/projects/py_fastapi`（跨檔案系統 I/O 較慢，必要時可移到 WSL 原生檔案系統如 `~/projects/`）。
+- **虛擬環境需在 WSL 內建立**（Linux venv 是 `bin/`，Windows venv 是 `Scripts/`，兩者不可共用）：
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  ```
+- 服務確認（若 PostgreSQL/Redis 在 WSL 或 Docker 內）：
+  ```bash
+  pg_isready -h localhost -p 5432
+  redis-cli -h localhost ping   # PONG
+  ```
+- 若服務跑在 Windows 主機而非 WSL，`localhost` 可能不通，需改用主機 IP（視情況確認）。
+- 專案在 `/mnt/d` 可能為 CRLF；Ruff 已設 `line-ending = "auto"`，避免強制改動換行造成大量 diff。
+
+## 測試
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+- 目前測試主要覆蓋 `app/services/items.py` 的示範邏輯（以 mock 的 session/Redis 驗證快取與 CRUD 行為），尚未涵蓋 route 或 lifespan；未來新增實際功能時，請依需求建立對應測試，不必沿用 `items` 的實作細節。
+
+## 程式碼品質工具（已初步設定）
+> 設定檔：`pyproject.toml`、`requirements-dev.txt`、`.pre-commit-config.yaml`（可依團隊需求再調整規則嚴格度）。
+
+```bash
+# 安裝開發依賴（包含執行依賴）
+pip install -r requirements-dev.txt
+
+# Lint（可加 --fix 自動修正）
+ruff check .
+
+# 格式化
+ruff format .
+# 僅檢查格式
+ruff format --check .
+
+# 型別檢查
+mypy app tests
+
+# pre-commit（建議）
+pre-commit install
+pre-commit run --all-files
+```
+- **Ruff**：負責 lint 與格式化（含 import 排序），目標 Python 3.10。
+  - `per-file-ignores`：`app/api/routes/*.py` 忽略 `B008`（FastAPI `Depends` 慣用寫法）；`migrations/**` 忽略 `UP035/UP007/I001`（Alembic 產生程式碼）。
+- **mypy**：對 `app`、`tests` 進行靜態型別檢查（目前採較寬鬆的初始設定；`migrations/` 預設排除）。`app/main.py` 的 `redis.aclose()` 因 `types-redis` stub 落後而有 `# type: ignore[attr-defined]`。
+- **pre-commit**：提供提交前的基本檔案檢查與 ruff hooks。
+
+## 目前現況
+- Ruff lint / format 檢查與 mypy 均已通過；`unit test` 共 11 項通過。
+
+## 架構與慣例
+
+### 生命週期與依賴
+- `settings` 與 async engine 在 import 時建立；設定讀取 `DATABASE_URL`、`REDIS_URL`（未設定時使用 localhost 預設值，`.env` 其他鍵忽略）。
+- Redis client 於 lifespan 建立並存於 `app.state.redis`；啟動時需 `ping` 成功才會開始服務。
+- 每個請求建立一個 `AsyncSession`（`get_db` 只 yield session，不負責 commit），`expire_on_commit=False`；Redis 為共用 client。
+
+### 請求邊界與分層
+- **Route**：負責請求/回應驗證、依賴注入，將 service 回傳的 `None`/`False` 轉為 HTTP 404；不處理資料庫交易細節。
+- **Service**：負責業務邏輯與 `commit`，不拋出 `HTTPException`。
+- **DB/Model**：PostgreSQL 為唯一事實來源；Redis 僅作讀取快取。
+
+### 快取規則（`items` 示範實作，現行）
+> 以下為 `items` 範例目前採用的作法，供參考；未來功能可依需求採用不同的快取鍵設計與失效策略。
+
+- 資料 key TTL 60 秒；版本 key 不設過期，空版本視為 `0`。
+  - 列表：`items:list:version` → `items:list:{version}`
+  - 單筆：`items:{id}:version` → `items:{id}:{version}`
+- 讀取：先查版本與快取，命中則回傳；未命中查 DB 後寫入快取（Redis 不可用時降級查 DB）。
+- 寫入：DB `commit` 成功後以 `INCR` 推進版本使舊快取失效。
+  - `create`：推進列表版本
+  - `update` / `delete`：同時推進列表與該 id 版本
+- 不主動刪除舊資料 key，不快取「不存在」結果；`INCR` 失敗時舊版本資料最多可能再被讀取約 60 秒（依 TTL）。
+- 變更快取策略時，需同步檢視對應的 service 與相關測試（目前示範為 `app/services/items.py`）。
+
+### 資料與 API 注意事項（`items` 示範實作，現行）
+> 以下僅描述 `items` 示範範例的現況，不作為未來所有資源的固定規格。
+
+- `items` 資料表欄位：`id`、`name`、`description`。
+- `description` 的空字串預設同時存在於 ORM 與 Pydantic；migration 為 `NOT NULL` 且無 server default。
+- `PUT /items/{item_id}` 於示範中使用 `ItemCreate` 進行整筆覆寫；未提供的 `description` 會變為 `""`。
+- Alembic 連線 URL 來自 `settings.database_url`。
+
+## 變更時的檢查清單
+- 修改 model/schema 時：同步調整 migration、service、route、測試與 API 文件影響。
+- 修改快取或交易流程時：確認 commit 與版本失效順序、Redis 異常降級行為仍合理。
+- 新增模組時：遵循既有分層與命名風格，避免將 HTTP/交易職責混入錯誤層級。
+
+## 後續規劃（待補充）
+- **目前進度**：第 7 步已完成（已套用 Ruff/mypy 規範並通過檢查）；下一步待規劃。
+- 電商領域功能與優先順序：待規劃
+- API 慣例（版本化、分頁/排序、錯誤格式等）：待確認
+- 程式碼品質工具：已初步設定（Ruff/mypy/pre-commit）；CI 整合與規則微調待確認
+- 部署與環境策略（Compose/Dockerfile/多環境設定）：待確認
+- 協作流程（分支、commit、PR 規範）：待確認

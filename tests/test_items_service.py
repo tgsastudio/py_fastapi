@@ -103,11 +103,14 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
 
         result = await items.create_item(self.db, self.redis, payload)
 
-        self.assertEqual(result.model_dump(), {
-            "id": 10,
-            "name": "新增商品",
-            "description": "新增描述",
-        })
+        self.assertEqual(
+            result.model_dump(),
+            {
+                "id": 10,
+                "name": "新增商品",
+                "description": "新增描述",
+            },
+        )
         self.db.add.assert_called_once()
         self.db.commit.assert_awaited_once()
         self.db.refresh.assert_awaited_once()
@@ -122,10 +125,12 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.name, "更新商品")
         self.assertEqual(result.description, "更新描述")
         self.db.commit.assert_awaited_once()
-        self.redis.incr.assert_has_awaits([
-            unittest.mock.call(items.LIST_VERSION_KEY),
-            unittest.mock.call(items.ITEM_VERSION_KEY.format(item_id=7)),
-        ])
+        self.redis.incr.assert_has_awaits(
+            [
+                unittest.mock.call(items.LIST_VERSION_KEY),
+                unittest.mock.call(items.ITEM_VERSION_KEY.format(item_id=7)),
+            ]
+        )
 
     async def test_update_missing_item_does_not_commit_or_invalidate_caches(self):
         self.db.get.return_value = None
@@ -149,10 +154,12 @@ class ItemServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result)
         self.db.delete.assert_awaited_once()
         self.db.commit.assert_awaited_once()
-        self.redis.incr.assert_has_awaits([
-            unittest.mock.call(items.LIST_VERSION_KEY),
-            unittest.mock.call(items.ITEM_VERSION_KEY.format(item_id=7)),
-        ])
+        self.redis.incr.assert_has_awaits(
+            [
+                unittest.mock.call(items.LIST_VERSION_KEY),
+                unittest.mock.call(items.ITEM_VERSION_KEY.format(item_id=7)),
+            ]
+        )
 
     async def test_delete_missing_item_does_not_commit_or_invalidate_caches(self):
         self.db.get.return_value = None

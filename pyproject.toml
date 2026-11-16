@@ -1,0 +1,55 @@
+[project]
+name = "py-fastapi"
+version = "0.1.0"
+description = "E-commerce backend API (FastAPI)"
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+extend-exclude = [
+  ".venv",
+  "__pycache__",
+]
+
+[tool.ruff.lint]
+select = [
+  "E",   # pycodestyle errors
+  "F",   # pyflakes
+  "I",   # isort
+  "UP",  # pyupgrade
+  "B",   # flake8-bugbear
+  "SIM", # flake8-simplify
+]
+ignore = [
+  "E501", # line length handled by formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI 慣用 Depends(...) 作為參數預設值，屬 B008 誤報
+"app/api/routes/*.py" = ["B008"]
+# Alembic 產生的 migration 不套用 lint 規則，避免反覆 churn
+"migrations/**" = ["UP035", "UP007", "I001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+
+[tool.mypy]
+python_version = "3.10"
+files = ["app", "tests"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = false
+disallow_untyped_defs = false
+no_implicit_optional = true
+pretty = true
+show_error_codes = true
+exclude = [
+  "^migrations/",
+]

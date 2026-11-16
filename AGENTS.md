@@ -163,6 +163,10 @@ pre-commit run --all-files
 - **mypy**：對 `app`、`tests` 進行靜態型別檢查（目前採較寬鬆的初始設定；`migrations/` 預設排除）。`app/main.py` 的 `redis.aclose()` 因 `types-redis` stub 落後而有 `# type: ignore[attr-defined]`。
 - **pre-commit**：提供提交前的基本檔案檢查與 ruff hooks。
 
+### GitHub Actions Copilot Code Review
+- `.github/workflows/copilot-review.yml` 會在 `CI` workflow 成功完成後，透過 GitHub REST API 要求 Copilot review 對應的 pull request；review 本身由 GitHub 非同步執行。
+- Repo 的 Actions secrets 必須設定 `COPILOT_REVIEW_TOKEN`，其 token owner 需有權限使用 Copilot Code Review，並具有該 repo 的 pull request 寫入權限。缺少 token 時 review workflow 會明確失敗。
+
 ## 目前現況
 - Ruff lint / format 檢查與 mypy 均已通過；`unit test` 共 37 項通過。
 - HTTP E2E 已對 Podman（API + PostgreSQL + Redis）驗證 auth 流程 45 項檢查全數通過。
@@ -238,6 +242,6 @@ pre-commit run --all-files
 - 認證強化：email 驗證、密碼重設、登入速率限制/帳號鎖定、access token 撤銷、refresh token 過期清理、HttpOnly cookie 或前端儲存策略。
 - 電商領域功能與優先順序：待規劃
 - API 慣例：版本化、分頁、錯誤格式已完成；排序/過濾/搜尋待規劃
-- 程式碼品質工具：已初步設定（Ruff/mypy/pre-commit）；GitHub Actions CI 在本 repo 執行測試、lint、格式與型別檢查。
+- 程式碼品質工具：已初步設定（Ruff/mypy/pre-commit）；GitHub Actions CI 在本 repo 執行測試、lint、格式與型別檢查，成功後會觸發 Copilot Code Review。
 - 部署與環境策略（Compose/Dockerfile/多環境設定）：由獨立的環境專案負責，不在本 repo。
 - 協作流程（分支、commit、PR 規範）：待確認

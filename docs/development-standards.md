@@ -16,6 +16,23 @@
 - **端點**：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`。
 - 尚未實作：email 驗證、密碼重設、登入速率限制/帳號鎖定、access token 撤銷（jti 黑名單或 token version）、refresh token 過期清理。
 
+## Catalog（`catalog` 領域，現行參考實作）
+
+> Catalog（`app/modules/catalog/`）是目前專案中最完整的領域模組範例，新增模組時可參考。
+
+- **資料表**：`categories`（多階層分類樹，self-reference）、`products`、`attributes`（規格定義）、`attribute_values`、`skus`、`sku_attribute_values`（SKU ↔ 規格值，複合 PK）。
+- **規格屬性模型**：使用 EAV 結構（`attributes` + `attribute_values` + `sku_attribute_values`），支援任意維度（顏色/尺寸/材質），避免為每種規格加固定欄位。
+- **端點前綴**：`/api/v1/catalog`，依性質分：
+  - 分類：`GET/POST /categories`、`PATCH/DELETE /categories/{id}`（回傳樹狀含 `children`）
+  - 規格：`GET/POST /attributes`、`GET/POST /attributes/{id}/values`
+  - 商品：`GET/POST /products`、`GET/PATCH/DELETE /products/{id}`（詳情含其 `skus`）
+  - SKU：`GET/POST /products/{product_id}/skus`、`GET/PATCH/DELETE /skus/{sku_id}`
+- **分層示範**：
+  - repository 使用 `selectinload` 預先載入 `product → skus → sku_attribute_values → attribute_value`（避免 N+1）。
+  - service：寫入以 `UnitOfWork` 包住 `flush`，複合關聯（SKU ↔ 規格值）在同一交易內建立。
+  - 更新關聯（如 PATCH SKU 的 `attribute_value_ids`）後須 `db.refresh(model, ["sku_attribute_values"])` 同步 ORM relationship 狀態。
+- **`models.py` vs `migrations/versions/`**：修改 ORM 模型後必須同步建立新 migration；ORM 不會自動修改 DB。
+
 ## 快取規則（`items` 示範實作）
 
 > 以下為 `items` 範例目前採用的作法，供參考；未來功能可依需求採用不同的快取鍵設計與失效策略。

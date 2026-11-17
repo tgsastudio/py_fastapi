@@ -8,6 +8,14 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from app.core.config import settings
 from app.db.base import Base
 from app.modules.auth.models import RefreshTokenModel  # noqa: F401
+from app.modules.catalog.models import (  # noqa: F401
+    AttributeModel,
+    AttributeValueModel,
+    CategoryModel,
+    ProductModel,
+    SkuAttributeValueModel,
+    SkuModel,
+)
 from app.modules.items.models import ItemModel  # noqa: F401
 from app.modules.users.models import UserModel  # noqa: F401
 

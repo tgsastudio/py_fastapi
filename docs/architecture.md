@@ -25,7 +25,7 @@
 
 ## 模組內結構與命名
 
-每個領域模組固定包含五個檔案：
+每個領域模組放在 `app/modules/<domain>/`。目前 catalog 僅有 `models.py`（domain 真正資料表已建立），待後續補齊 `router.py` / `schemas.py` / `repository.py` / `service.py` 時依本骨架建立：
 ```text
 app/modules/<domain>/
   router.py      # HTTP endpoints

@@ -52,7 +52,9 @@ def upgrade() -> None:
         "products",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("name", sa.String(length=320), nullable=False),
-        sa.Column("description", sa.String(length=2048), nullable=False, server_default=""),
+        sa.Column(
+            "description", sa.String(length=2048), nullable=False, server_default=""
+        ),
         sa.Column("brand", sa.String(length=150), nullable=True),
         sa.Column(
             "category_id",
@@ -138,9 +140,13 @@ def upgrade() -> None:
             server_default=sa.func.now(),
             onupdate=sa.func.now(),
         ),
-        sa.UniqueConstraint("attribute_id", "value", name="uq_attribute_values_attribute_value"),
+        sa.UniqueConstraint(
+            "attribute_id", "value", name="uq_attribute_values_attribute_value"
+        ),
     )
-    op.create_index("ix_attribute_values_attribute_id", "attribute_values", ["attribute_id"])
+    op.create_index(
+        "ix_attribute_values_attribute_id", "attribute_values", ["attribute_id"]
+    )
 
     op.create_table(
         "skus",
@@ -199,7 +205,9 @@ def upgrade() -> None:
             sa.ForeignKey("attribute_values.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.PrimaryKeyConstraint("sku_id", "attribute_value_id", name="pk_sku_attribute_values"),
+        sa.PrimaryKeyConstraint(
+            "sku_id", "attribute_value_id", name="pk_sku_attribute_values"
+        ),
     )
 
 

@@ -57,9 +57,7 @@ class CategoryModel(Base):
         back_populates="category",
     )
 
-    __table_args__ = (
-        Index("ix_categories_parent_id", "parent_id"),
-    )
+    __table_args__ = (Index("ix_categories_parent_id", "parent_id"),)
 
 
 class ProductModel(Base):
@@ -67,9 +65,7 @@ class ProductModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(320), nullable=False)
-    description: Mapped[str] = mapped_column(
-        String(2048), nullable=False, default=""
-    )
+    description: Mapped[str] = mapped_column(String(2048), nullable=False, default="")
     brand: Mapped[str | None] = mapped_column(String(150), nullable=True)
     category_id: Mapped[int | None] = mapped_column(
         Integer,
@@ -99,9 +95,7 @@ class ProductModel(Base):
         cascade="all, delete-orphan",
     )
 
-    __table_args__ = (
-        Index("ix_products_category_id", "category_id"),
-    )
+    __table_args__ = (Index("ix_products_category_id", "category_id"),)
 
 
 class AttributeModel(Base):
@@ -167,7 +161,9 @@ class AttributeValueModel(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("attribute_id", "value", name="uq_attribute_values_attribute_value"),
+        UniqueConstraint(
+            "attribute_id", "value", name="uq_attribute_values_attribute_value"
+        ),
     )
 
 

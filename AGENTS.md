@@ -235,6 +235,12 @@ pre-commit run --all-files
 
 ## 後續規劃（待補充）
 - **目前進度**：Phase A–D 完成（領域模組化、Repository/UoW、橫切層與錯誤完整性、安全機制）；JWT Auth 完成（註冊、登入、refresh rotation/replay detection、登出、`/auth/me`）；下一步待規劃。
+- **檔案增長管理**：
+  - **單一功能新增原則**：`一功能一模組`，新增功能時必須遵循 `app/modules/<domain>/` 結構，而非直接修改現有模組。
+  - **版本化策略**：功能日漸成熟後，考慮將預設功能遷移至 `app/api/v2/`，保持 `app/api/v1/` 為基礎功能與原型驗證區。
+  - **依賴管理**：`requirements.txt` 的變更由環境專案負責重建映像；本 repo 僅記錄變更重點，不直接修改生產環境檔案。
+  - **檔案歸檔**：歷史版本的 `migrations/versions/` 與 `tests/` 可歸檔至 `archive/` 目錄，惟需保留 `git history` 以追溯變更脈絡。
+  - **週期性檢視**：每季度執行「技術負債檢視」，檢查程式碼重複率、未使用的匯入、過時的 comment 與註解，並據以優化重構。
 - 認證強化：email 驗證、密碼重設、登入速率限制/帳號鎖定、access token 撤銷、refresh token 過期清理、HttpOnly cookie 或前端儲存策略。
 - 電商領域功能與優先順序：待規劃
 - API 慣例：版本化、分頁、錯誤格式已完成；排序/過濾/搜尋待規劃

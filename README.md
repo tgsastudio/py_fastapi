@@ -40,7 +40,7 @@ API 文件：`http://127.0.0.1:8000/docs`
 - `db/`：SQLAlchemy 引擎、Session、Redis 連線、Repository 與 UnitOfWork
 - `migrations/`：Alembic 遷移腳本
 
-> 詳細來源碼結構請參閱 `AGENTS.md` 或各模組底下的說明。
+> 模組化單體的整體架構、分層職責與快取/Auth 規範見 `docs/architecture.md` 與 `docs/development-standards.md`；`AGENTS.md` 提供給 OpenCode 的專案協作守則。
 
 ---
 

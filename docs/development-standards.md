@@ -1,0 +1,52 @@
+# 開發規範：認證、快取與異常處理
+
+本文件承接 `AGENTS.md` 所指向的開發規範，說明 auth 流程、快取規則與 Redis 失敗降級行為。修改相關程式前請先理解本文件。
+
+## 認證與授權（`auth` / `users`，現行）
+
+- **Access token**：JWT（HS256），claims 含 `sub`（user id）、`type=access`、`scopes`、`iat`、`exp`、`jti`；預設 30 分鐘（`ACCESS_TOKEN_EXPIRE_MINUTES`）。
+- **Refresh token**：opaque 隨機字串（`secrets.token_urlsafe`），DB 只存 SHA-256 hash；預設 7 天（`REFRESH_TOKEN_EXPIRE_DAYS`）。
+- **登入**：`POST /api/v1/auth/login` 驗證 Argon2 密碼；帳號不存在與密碼錯誤回相同 401 訊息（以 dummy hash 降低 timing 差異）。
+- **刷新**：`POST /api/v1/auth/refresh` 以 `SELECT ... FOR UPDATE` 鎖定 refresh token，成功後撤銷舊 token 並簽發新 pair（rotation）。
+- **重放偵測**：已撤銷的 refresh token 再次出現時，撤銷該使用者所有有效 refresh token 並回 401。
+- **登出**：`POST /api/v1/auth/logout` 撤銷指定 refresh token（idempotent，回 204）；access token 為 stateless，仍會在到期前有效。
+- **角色 → scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`（目前僅作為 token claims，`items` 端點尚未強制）。
+- **密碼政策**：最短 `PASSWORD_MIN_LENGTH`（預設 8）、最長 128；email 以小寫儲存與查詢。
+- **使用者狀態**：`is_active=false` 無法登入或刷新；`/auth/me` 會回 403。
+- **端點**：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`。
+- 尚未實作：email 驗證、密碼重設、登入速率限制/帳號鎖定、access token 撤銷（jti 黑名單或 token version）、refresh token 過期清理。
+
+## 快取規則（`items` 示範實作）
+
+> 以下為 `items` 範例目前採用的作法，供參考；未來功能可依需求採用不同的快取鍵設計與失效策略。
+
+- 資料 key TTL 60 秒；版本 key 不設過期，空版本視為 `0`。
+  - 列表：`items:list:version` → `items:list:{version}:{limit}:{offset}`
+  - 單筆：`items:{id}:version` → `items:{id}:{version}`
+- 讀取：先查版本與快取，命中則回傳；未命中查 DB 後寫入快取；Redis 不可用時降級查 DB。
+- 寫入：DB `commit` 成功後以 `INCR` 推進版本使舊快取失效。
+  - `create`：推進列表版本
+  - `update` / `delete`：同時推進列表與該 id 版本
+- 不主動刪除舊資料 key，不快取「不存在」結果；`INCR` 失敗時舊版本資料最多可能再被讀取約 60 秒（依 TTL）。
+- 變更快取策略時，需同步檢視對應的 service 與相關測試（目前示範為 `app/modules/items/service.py`）。
+
+## 快取失效與 Redis 異常降級（通用原則）
+- Redis 不可用時，service 一律降級直查 DB，不因 Redis 故障造成 5xx。
+- 寫入交易依賴 DB commit 的成功結果後，才以 `INCR` 推進快取版本。
+- 快取 helper（如 `cache_get` / `cache_setex`）應內建異常攔截與 warning log，呼叫端不假設 Redis 必定可用。
+
+## 變更時的檢查清單
+- 修改 model/schema 時：同步調整 migration、service、route、測試與 API 文件影響。
+- 修改快取或交易流程時：確認 commit 與版本失效順序、Redis 異常降級行為仍合理。
+- 修改 auth/token 流程時：同步檢查 refresh rotation、replay detection、logout、access/refresh TTL，以及 access token 是否仍為 stateless 的預期行為。
+- 修改 `users` schema 時：`UserRead` 不可暴露 `hashed_password`；同步檢查登入、refresh、`/auth/me` 與測試。
+- 新增模組時：遵循既有分層與命名風格，避免將 HTTP/交易職責混入錯誤層級。
+- 修改 `.env.example` 或設定讀取邏輯時：確認本機開發與環境專案（Compose 網路服務名稱）的 host 設定是否受影響。
+
+## 新模組模板（檢查清單）
+新增 `app/modules/<domain>/` 時，確認以下五個檔案皆存在且職責正確：
+- `router.py`：端點都有 `summary`；不拋出 `HTTPException`；service 回傳 `None`/`False` 時拋 `NotFoundError`。
+- `schemas.py`：`*Read` 模型不暴露 `hashed_password`。
+- `repository.py`：資料存取僅限此層，避免 service 直接寫 SQL。
+- `service.py`：寫入以 `UnitOfWork` 包住，成功後推進對應快取版本。
+- `models.py`：對應 migration 已建立（`migrations/versions/`）。

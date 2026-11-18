@@ -20,7 +20,9 @@ from app.modules.items.models import ItemModel  # noqa: F401
 from app.modules.users.models import UserModel  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.alembic_database_url.replace("%", "%%"))
+config.set_main_option(
+    "sqlalchemy.url", settings.alembic_database_url.replace("%", "%%")
+)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 

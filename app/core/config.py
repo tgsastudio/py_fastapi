@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: str = ""
 
-    database_url: str = "postgresql+asyncpg://py_fastapi_app:py_fastapi_app@localhost:5432/py_fastapi"
+    database_url: str = (
+        "postgresql+asyncpg://py_fastapi_app:py_fastapi_app@localhost:5432/py_fastapi"
+    )
     migration_database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
 

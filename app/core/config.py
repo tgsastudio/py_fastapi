@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: str = ""
 
-    database_url: str = "postgresql+asyncpg://app:app@localhost:5432/app"
+    database_url: str = "postgresql+asyncpg://py_fastapi_app:py_fastapi_app@localhost:5432/py_fastapi"
+    migration_database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret_key: str = DEFAULT_JWT_SECRET
@@ -33,6 +34,11 @@ class Settings(BaseSettings):
         return [
             origin.strip() for origin in self.cors_origins.split(",") if origin.strip()
         ]
+
+    @property
+    def alembic_database_url(self) -> str:
+        """Use a dedicated migration account instead of the app account."""
+        return self.migration_database_url or self.database_url
 
     @property
     def is_local(self) -> bool:

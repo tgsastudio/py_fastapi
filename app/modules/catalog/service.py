@@ -44,7 +44,11 @@ logger = logging.getLogger(__name__)
 
 # ── 分類 ──────────────────────────────────────────────
 async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
-    result = await db.execute(select(CategoryModel).order_by(CategoryModel.id))
+    result = await db.execute(
+        select(CategoryModel)
+        .where(CategoryModel.is_active.is_(True))
+        .order_by(CategoryModel.id)
+    )
     nodes: dict[int, CategoryTreeRead] = {
         n.id: CategoryTreeRead(
             id=n.id,
@@ -92,6 +96,19 @@ async def update_category(
         parent = await repository.get(new_parent_id)
         if parent is None:
             raise BadRequestError("Parent category does not exist")
+        # 間接循環偵測：沿新父節點往上追祖，若遇到自己為其祖先則拒絕
+        ancestor_id = parent.parent_id
+        visited: set[int] = set()
+        while ancestor_id is not None:
+            if ancestor_id == category_id:
+                raise BadRequestError("Category update would create a cycle")
+            if ancestor_id in visited:
+                break
+            visited.add(ancestor_id)
+            ancestor = await repository.get(ancestor_id)
+            if ancestor is None:
+                break
+            ancestor_id = ancestor.parent_id
     async with UnitOfWork(db):
         for field, value in data.items():
             setattr(model, field, value)
@@ -248,6 +265,9 @@ async def create_sku(db: AsyncSession, product_id: int, payload: SkuCreate) -> S
     attribute_values = list(await value_repo.list_by_ids(value_ids))
     if len(attribute_values) != len(set(value_ids)):
         raise BadRequestError("Some attribute values do not exist")
+    attribute_ids = [a.attribute_id for a in attribute_values]
+    if len(set(attribute_ids)) != len(attribute_ids):
+        raise BadRequestError("SKU can specify each attribute only once")
     model = SkuModel(
         product_id=product_id,
         **{k: v for k, v in payload.model_dump().items() if k != "attribute_value_ids"},
@@ -287,8 +307,11 @@ async def update_sku(
             attribute_values = list(await value_repo.list_by_ids(attribute_value_ids))
             if len(attribute_values) != len(set(attribute_value_ids)):
                 raise BadRequestError("Some attribute values do not exist")
-            for sav in list(model.sku_attribute_values):
-                await db.delete(sav)
+            attribute_ids = [a.attribute_id for a in attribute_values]
+            if len(set(attribute_ids)) != len(attribute_ids):
+                raise BadRequestError("SKU can specify each attribute only once")
+            # relationship 為 delete-orphan cascade，clear() 會同步 ORM 狀態並標記刪除
+            model.sku_attribute_values.clear()
             await db.flush()
             for av in attribute_values:
                 db.add(

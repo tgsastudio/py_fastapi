@@ -59,7 +59,6 @@ async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
             updated_at=n.updated_at,
         )
         for n in result.scalars().all()
-        if n.is_active
     }
     roots: list[CategoryTreeRead] = []
     for node in nodes.values():
@@ -311,8 +310,8 @@ async def update_sku(
             attribute_ids = [a.attribute_id for a in attribute_values]
             if len(set(attribute_ids)) != len(attribute_ids):
                 raise BadRequestError("SKU can specify each attribute only once")
-            for sav in list(model.sku_attribute_values):
-                await db.delete(sav)
+            # relationship 為 delete-orphan cascade，clear() 會同步 ORM 狀態並標記刪除
+            model.sku_attribute_values.clear()
             await db.flush()
             for av in attribute_values:
                 db.add(

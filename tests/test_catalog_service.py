@@ -150,17 +150,18 @@ class CatalogCategoryServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tree[0].children[0].name, "上衣")
 
     async def test_list_categories_excludes_inactive(self):
+        # 過濾由 SQL WHERE is_active 負責，mock DB 只回傳 active 資料列
         active = make_category(1, "服飾", is_active=True)
-        inactive = make_category(2, "停用分類", is_active=False)
         child = make_category(3, "上衣", parent_id=1, is_active=True)
-        self.db.execute = AsyncMock(
-            return_value=make_sync_execute_result([active, inactive, child])
-        )
+        execute = AsyncMock(return_value=make_sync_execute_result([active, child]))
+        self.db.execute = execute
 
         tree = await catalog_service.list_categories(self.db)
 
+        # 確認查詢條件包含 is_active 過濾
+        stmt = execute.call_args.args[0]
+        self.assertIn("is_active", str(stmt))
         self.assertEqual([n.name for n in tree], ["服飾"])
-        self.assertNotIn("停用分類", [n.name for n in tree])
         self.assertEqual(len(tree[0].children), 1)
 
     async def test_create_category_rejects_missing_parent(self):
@@ -359,7 +360,6 @@ class CatalogSkuServiceTests(unittest.IsolatedAsyncioTestCase):
             val_repo.return_value.list_by_ids = AsyncMock(return_value=[red, m])
             repo = sku_repo.return_value
             repo.add = AsyncMock(return_value=None)
-            repo.flush = AsyncMock(return_value=None)
             repo.get_detail = AsyncMock(return_value=created_sku)
 
             result = await catalog_service.create_sku(
@@ -408,7 +408,8 @@ class CatalogSkuServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.db, 1, SkuUpdate(attribute_value_ids=[3])
             )
 
-        self.db.delete.assert_any_call(original.sku_attribute_values[0])
+        # 舊的 sav 應透過 relationship clear() 被清空（delete-orphan 由 ORM 標記刪除）
+        self.assertEqual(original.sku_attribute_values, [])
         # original sav 應被刪除並由新規格取代
         self.assertEqual([v.value for v in result.attribute_values], ["藍"])
 

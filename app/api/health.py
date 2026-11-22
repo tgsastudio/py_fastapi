@@ -14,12 +14,11 @@ router = APIRouter(tags=["health"])
 @router.get(
     "/health",
     response_model=HealthStatus,
-    summary="Health check (compatibility alias)",
+    summary="健康檢查（相容別名）",
     description=(
-        "Return `200` while the API process is running. "
-        "Kept for clients that call `/health`."
+        "API 行程運作中即回傳 `200`。保留此端點以相容呼叫 `/health` 的既有用戶端。"
     ),
-    response_description="The API process is running.",
+    response_description="API 行程正在運作。",
     operation_id="health_check",
 )
 async def health() -> HealthStatus:
@@ -29,12 +28,9 @@ async def health() -> HealthStatus:
 @router.get(
     "/health/live",
     response_model=HealthStatus,
-    summary="Liveness probe",
-    description=(
-        "Return `200` while the API process is running. "
-        "This does not check PostgreSQL or Redis."
-    ),
-    response_description="The API process is running.",
+    summary="存活檢查",
+    description=("API 行程運作中即回傳 `200`。不會檢查 PostgreSQL 或 Redis。"),
+    response_description="API 行程正在運作。",
     operation_id="health_live",
 )
 async def live() -> HealthStatus:
@@ -44,17 +40,17 @@ async def live() -> HealthStatus:
 @router.get(
     "/health/ready",
     response_model=ReadinessStatus,
-    summary="Readiness probe",
+    summary="就緒檢查",
     description=(
-        "Check PostgreSQL and Redis. Returns `200` when both are reachable, "
-        "and `503` when either dependency is unavailable."
+        "檢查 PostgreSQL 與 Redis。兩者皆可連線時回傳 `200`，"
+        "任一相依服務不可用時回傳 `503`。"
     ),
-    response_description="Current dependency status.",
+    response_description="目前的相依服務狀態。",
     operation_id="health_ready",
     responses={
         503: {
             "model": ReadinessStatus,
-            "description": "One or more dependencies are unavailable.",
+            "description": "一或多個相依服務不可用。",
             "content": {
                 "application/json": {
                     "example": {

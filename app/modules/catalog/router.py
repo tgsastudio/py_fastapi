@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Response, status
 
 from app.api.deps import SessionDep
@@ -24,11 +26,38 @@ from app.modules.catalog.schemas import (
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
+CREATED = "已建立。"
+UPDATED = "已更新。"
+DELETED = "已刪除。"
+LISTED = "查詢結果。"
+VALIDATION_FAILED = "請求內容驗證失敗。"
+NOT_FOUND_MESSAGE = "資源不存在。"
+
+
+def _responses(
+    success_code: int,
+    description: str,
+    *,
+    not_found: bool = False,
+) -> dict[int | str, dict[str, Any]]:
+    """統一組出中文回應說明，避免 FastAPI 預設英文。
+
+    FastAPI 對所有端點都會補上 422，因此一律覆寫為中文說明。
+    """
+    responses: dict[int | str, dict[str, Any]] = {
+        success_code: {"description": description},
+        422: {"description": VALIDATION_FAILED},
+    }
+    if not_found:
+        responses[404] = {"description": NOT_FOUND_MESSAGE}
+    return responses
+
 
 @router.get(
     "/categories",
     response_model=list[CategoryTreeRead],
-    summary="List categories as a tree",
+    summary="以樹狀結構取得分類",
+    response_description=LISTED,
 )
 async def list_categories(db: SessionDep) -> list[CategoryTreeRead]:
     return await catalog_service.list_categories(db)
@@ -38,7 +67,8 @@ async def list_categories(db: SessionDep) -> list[CategoryTreeRead]:
     "/categories",
     response_model=CategoryRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a category",
+    summary="建立分類",
+    responses=_responses(status.HTTP_201_CREATED, CREATED),
 )
 async def create_category(payload: CategoryCreate, db: SessionDep) -> CategoryRead:
     return await catalog_service.create_category(db, payload)
@@ -47,7 +77,8 @@ async def create_category(payload: CategoryCreate, db: SessionDep) -> CategoryRe
 @router.patch(
     "/categories/{category_id}",
     response_model=CategoryRead,
-    summary="Update a category",
+    summary="更新分類",
+    responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
 )
 async def update_category(
     category_id: int, payload: CategoryUpdate, db: SessionDep
@@ -61,7 +92,8 @@ async def update_category(
 @router.delete(
     "/categories/{category_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a category",
+    summary="刪除分類",
+    responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
 )
 async def delete_category(category_id: int, db: SessionDep) -> Response:
     deleted = await catalog_service.delete_category(db, category_id)
@@ -73,7 +105,8 @@ async def delete_category(category_id: int, db: SessionDep) -> Response:
 @router.get(
     "/attributes",
     response_model=list[AttributeRead],
-    summary="List attribute definitions",
+    summary="取得規格屬性定義列表",
+    response_description=LISTED,
 )
 async def list_attributes(db: SessionDep) -> list[AttributeRead]:
     return await catalog_service.list_attributes(db)
@@ -83,7 +116,8 @@ async def list_attributes(db: SessionDep) -> list[AttributeRead]:
     "/attributes",
     response_model=AttributeRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create an attribute definition",
+    summary="建立規格屬性定義",
+    responses=_responses(status.HTTP_201_CREATED, CREATED),
 )
 async def create_attribute(payload: AttributeCreate, db: SessionDep) -> AttributeRead:
     return await catalog_service.create_attribute(db, payload)
@@ -92,7 +126,8 @@ async def create_attribute(payload: AttributeCreate, db: SessionDep) -> Attribut
 @router.get(
     "/attributes/{attribute_id}/values",
     response_model=list[AttributeValueRead],
-    summary="List attribute values",
+    summary="取得規格屬性值列表",
+    responses=_responses(status.HTTP_200_OK, LISTED, not_found=True),
 )
 async def list_attribute_values(
     attribute_id: int, db: SessionDep
@@ -104,7 +139,8 @@ async def list_attribute_values(
     "/attributes/{attribute_id}/values",
     response_model=AttributeValueRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create an attribute value",
+    summary="建立規格屬性值",
+    responses=_responses(status.HTTP_201_CREATED, CREATED, not_found=True),
 )
 async def create_attribute_value(
     attribute_id: int, payload: AttributeValueCreate, db: SessionDep
@@ -115,7 +151,8 @@ async def create_attribute_value(
 @router.get(
     "/products",
     response_model=Page[ProductRead],
-    summary="List products",
+    summary="取得商品列表",
+    responses=_responses(status.HTTP_200_OK, LISTED),
 )
 async def list_products(db: SessionDep, page: PageParamsDep) -> Page[ProductRead]:
     return await catalog_service.list_products(db, page)
@@ -125,7 +162,8 @@ async def list_products(db: SessionDep, page: PageParamsDep) -> Page[ProductRead
     "/products",
     response_model=ProductRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a product",
+    summary="建立商品",
+    responses=_responses(status.HTTP_201_CREATED, CREATED),
 )
 async def create_product(payload: ProductCreate, db: SessionDep) -> ProductRead:
     return await catalog_service.create_product(db, payload)
@@ -134,7 +172,12 @@ async def create_product(payload: ProductCreate, db: SessionDep) -> ProductRead:
 @router.get(
     "/products/{product_id}",
     response_model=ProductDetailRead,
-    summary="Get product detail (with SKUs)",
+    summary="取得商品詳情（含 SKU）",
+    responses=_responses(
+        status.HTTP_200_OK,
+        "商品詳情，含其 SKU 列表。",
+        not_found=True,
+    ),
 )
 async def get_product(product_id: int, db: SessionDep) -> ProductDetailRead:
     product = await catalog_service.get_product(db, product_id)
@@ -146,7 +189,8 @@ async def get_product(product_id: int, db: SessionDep) -> ProductDetailRead:
 @router.patch(
     "/products/{product_id}",
     response_model=ProductRead,
-    summary="Update a product",
+    summary="更新商品",
+    responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
 )
 async def update_product(
     product_id: int, payload: ProductUpdate, db: SessionDep
@@ -160,7 +204,8 @@ async def update_product(
 @router.delete(
     "/products/{product_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a product (cascade SKUs)",
+    summary="刪除商品（連帶刪除 SKU）",
+    responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
 )
 async def delete_product(product_id: int, db: SessionDep) -> Response:
     deleted = await catalog_service.delete_product(db, product_id)
@@ -172,7 +217,8 @@ async def delete_product(product_id: int, db: SessionDep) -> Response:
 @router.get(
     "/products/{product_id}/skus",
     response_model=list[SkuRead],
-    summary="List SKUs of a product",
+    summary="取得商品的 SKU 列表",
+    responses=_responses(status.HTTP_200_OK, LISTED, not_found=True),
 )
 async def list_skus(product_id: int, db: SessionDep) -> list[SkuRead]:
     return await catalog_service.list_skus(db, product_id)
@@ -182,7 +228,8 @@ async def list_skus(product_id: int, db: SessionDep) -> list[SkuRead]:
     "/products/{product_id}/skus",
     response_model=SkuRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a SKU",
+    summary="建立 SKU",
+    responses=_responses(status.HTTP_201_CREATED, CREATED, not_found=True),
 )
 async def create_sku(product_id: int, payload: SkuCreate, db: SessionDep) -> SkuRead:
     return await catalog_service.create_sku(db, product_id, payload)
@@ -191,7 +238,8 @@ async def create_sku(product_id: int, payload: SkuCreate, db: SessionDep) -> Sku
 @router.get(
     "/skus/{sku_id}",
     response_model=SkuRead,
-    summary="Get a SKU",
+    summary="取得單一 SKU",
+    responses=_responses(status.HTTP_200_OK, "SKU 詳情。", not_found=True),
 )
 async def get_sku(sku_id: int, db: SessionDep) -> SkuRead:
     sku = await catalog_service.get_sku(db, sku_id)
@@ -203,7 +251,8 @@ async def get_sku(sku_id: int, db: SessionDep) -> SkuRead:
 @router.patch(
     "/skus/{sku_id}",
     response_model=SkuRead,
-    summary="Update a SKU",
+    summary="更新 SKU",
+    responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
 )
 async def update_sku(sku_id: int, payload: SkuUpdate, db: SessionDep) -> SkuRead:
     updated = await catalog_service.update_sku(db, sku_id, payload)
@@ -215,7 +264,8 @@ async def update_sku(sku_id: int, payload: SkuUpdate, db: SessionDep) -> SkuRead
 @router.delete(
     "/skus/{sku_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a SKU",
+    summary="刪除 SKU",
+    responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
 )
 async def delete_sku(sku_id: int, db: SessionDep) -> Response:
     deleted = await catalog_service.delete_sku(db, sku_id)

@@ -8,10 +8,10 @@ class ItemCreate(BaseModel):
         }
     )
 
-    name: str = Field(min_length=1, max_length=200, description="Item name.")
+    name: str = Field(min_length=1, max_length=200, description="項目名稱。")
     description: str = Field(
         default="",
-        description="Item description; may be empty.",
+        description="項目描述；可為空字串。",
     )
 
 
@@ -29,4 +29,4 @@ class ItemRead(ItemCreate):
         },
     )
 
-    id: int = Field(description="Item identifier.")
+    id: int = Field(description="項目識別碼。")

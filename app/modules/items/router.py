@@ -14,7 +14,7 @@ from app.modules.items.schemas import ItemCreate, ItemRead
 router = APIRouter(prefix="/items", tags=["items"])
 
 BODY_VALIDATION_RESPONSE = error_response(
-    "Request body validation failed.",
+    "請求內容驗證失敗。",
     example=validation_error_example(
         location="body",
         field="name",
@@ -24,7 +24,7 @@ BODY_VALIDATION_RESPONSE = error_response(
     ),
 )
 QUERY_VALIDATION_RESPONSE = error_response(
-    "Query parameter validation failed.",
+    "查詢參數驗證失敗。",
     example=validation_error_example(
         location="query",
         field="limit",
@@ -34,7 +34,7 @@ QUERY_VALIDATION_RESPONSE = error_response(
     ),
 )
 PATH_VALIDATION_RESPONSE = error_response(
-    "Path parameter validation failed.",
+    "路徑參數驗證失敗。",
     example=validation_error_example(
         location="path",
         field="item_id",
@@ -46,7 +46,7 @@ PATH_VALIDATION_RESPONSE = error_response(
     ),
 )
 UPDATE_VALIDATION_RESPONSE = error_response(
-    "Path or request body validation failed.",
+    "路徑或請求內容驗證失敗。",
     example=error_example(
         "validation_error",
         "Request validation failed",
@@ -70,7 +70,7 @@ UPDATE_VALIDATION_RESPONSE = error_response(
     ),
 )
 NOT_FOUND_RESPONSE = error_response(
-    "Item does not exist.",
+    "項目不存在。",
     example=error_example("not_found", "Item not found"),
 )
 
@@ -79,13 +79,12 @@ NOT_FOUND_RESPONSE = error_response(
     "",
     response_model=ItemRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create an item",
+    summary="建立項目",
     description=(
-        "Create a demo item and invalidate the cached item list.\n\n"
-        "This endpoint is intentionally public; it demonstrates the CRUD and "
-        "cache-invalidation flow."
+        "建立一個示範項目，並使項目列表快取失效。\n\n"
+        "此端點刻意開放且不需認證，用於示範 CRUD 與快取失效流程。"
     ),
-    response_description="The created item.",
+    response_description="已建立的項目。",
     operation_id="items_create",
     responses={422: BODY_VALIDATION_RESPONSE},
 )
@@ -100,13 +99,13 @@ async def create_item(
 @router.get(
     "",
     response_model=Page[ItemRead],
-    summary="List items",
+    summary="取得項目列表",
     description=(
-        "Return a paginated list of items.\n\n"
-        "* `limit` defaults to 50 and is capped at 200.\n"
-        "* Responses are cached in Redis for 60 seconds per page."
+        "回傳分頁的項目列表。\n\n"
+        "* `limit` 預設 50，最大 200。\n"
+        "* 每頁結果於 Redis 快取 60 秒。"
     ),
-    response_description="A page of items.",
+    response_description="一頁項目資料。",
     operation_id="items_list",
     responses={422: QUERY_VALIDATION_RESPONSE},
 )
@@ -121,11 +120,9 @@ async def list_items(
 @router.get(
     "/{item_id}",
     response_model=ItemRead,
-    summary="Get an item",
-    description=(
-        "Return one item by ID. The result is cached in Redis for 60 seconds."
-    ),
-    response_description="The requested item.",
+    summary="取得單一項目",
+    description=("依 ID 回傳單一項目。結果於 Redis 快取 60 秒。"),
+    response_description="指定的項目。",
     operation_id="items_get",
     responses={
         404: NOT_FOUND_RESPONSE,
@@ -146,13 +143,12 @@ async def get_item(
 @router.put(
     "/{item_id}",
     response_model=ItemRead,
-    summary="Replace an item",
+    summary="完整取代項目",
     description=(
-        "Replace an existing item with the supplied values.\n\n"
-        "This is a full replacement: an omitted `description` becomes an empty "
-        "string."
+        "以提供的內容完整取代既有項目。\n\n"
+        "此為完整取代：未提供的 `description` 會變為空字串。"
     ),
-    response_description="The updated item.",
+    response_description="更新後的項目。",
     operation_id="items_update",
     responses={
         404: NOT_FOUND_RESPONSE,
@@ -174,9 +170,9 @@ async def update_item(
 @router.delete(
     "/{item_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete an item",
-    description="Delete an item and invalidate its cache.",
-    response_description="Item deleted.",
+    summary="刪除項目",
+    description="刪除項目並使快取失效。",
+    response_description="項目已刪除。",
     operation_id="items_delete",
     responses={
         404: NOT_FOUND_RESPONSE,

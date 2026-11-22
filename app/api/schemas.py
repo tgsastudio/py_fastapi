@@ -5,16 +5,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class ErrorDetail(BaseModel):
     code: str = Field(
-        description="Stable machine-readable error code.",
+        description="穩定的機器可讀錯誤碼。",
         examples=["unauthorized"],
     )
     message: str = Field(
-        description="Human-readable error message.",
+        description="人類可讀的錯誤訊息。",
         examples=["Invalid email or password"],
     )
     details: Any = Field(
         default=None,
-        description="Optional structured details, such as field validation errors.",
+        description="選填的結構化細節，例如欄位驗證錯誤。",
     )
 
 
@@ -38,14 +38,14 @@ class ErrorResponse(BaseModel):
 
 class HealthStatus(BaseModel):
     status: str = Field(
-        description="`ok` when the requested check is healthy.",
+        description="檢查結果正常時為 `ok`。",
         examples=["ok"],
     )
 
 
 class ReadinessStatus(HealthStatus):
     checks: dict[str, str] = Field(
-        description="Per-dependency status; each value is `ok` or `error`.",
+        description="各相依服務狀態；每個值為 `ok` 或 `error`。",
         examples=[{"database": "ok", "redis": "ok"}],
     )
 

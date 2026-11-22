@@ -8,11 +8,11 @@ class LoginRequest(BaseModel):
         }
     )
 
-    email: EmailStr = Field(description="Account email.")
+    email: EmailStr = Field(description="帳號 email。")
     password: str = Field(
         min_length=1,
         max_length=128,
-        description="Account password.",
+        description="帳號密碼。",
     )
 
 
@@ -24,7 +24,7 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(
         min_length=1,
         max_length=512,
-        description="Refresh token returned by login or a previous refresh.",
+        description="登入或前次刷新取得的 refresh token。",
     )
 
 
@@ -36,7 +36,7 @@ class LogoutRequest(BaseModel):
     refresh_token: str = Field(
         min_length=1,
         max_length=512,
-        description="Refresh token to revoke.",
+        description="要撤銷的 refresh token。",
     )
 
 
@@ -56,19 +56,14 @@ class TokenPair(BaseModel):
     )
 
     access_token: str = Field(
-        description=(
-            "Signed JWT access token. Send it as `Authorization: Bearer <token>`."
-        )
+        description=("簽章 JWT access token。以 `Authorization: Bearer <token>` 送出。")
     )
     refresh_token: str = Field(
-        description=(
-            "Opaque refresh token. Store it securely; only its SHA-256 hash is "
-            "kept server-side."
-        )
+        description=("opaque refresh token。請妥善保管；伺服器僅保留其 SHA-256 雜湊。")
     )
     token_type: str = Field(
         default="bearer",
-        description="Token type; always `bearer`.",
+        description="Token 類型，固定為 `bearer`。",
     )
-    expires_in: int = Field(description="Access-token lifetime in seconds.")
-    refresh_expires_in: int = Field(description="Refresh-token lifetime in seconds.")
+    expires_in: int = Field(description="Access token 有效期（秒）。")
+    refresh_expires_in: int = Field(description="Refresh token 有效期（秒）。")

@@ -12,13 +12,11 @@ class UserCreate(BaseModel):
         }
     )
 
-    email: EmailStr = Field(
-        description="Account email. Stored in lowercase and must be unique."
-    )
+    email: EmailStr = Field(description="帳號 email。會以小寫儲存，且必須唯一。")
     password: str = Field(
         min_length=settings.password_min_length,
         max_length=128,
-        description="Plain-text password. Hashed with Argon2id before storage.",
+        description="純文字密碼。儲存前以 Argon2id 雜湊。",
     )
 
 
@@ -38,12 +36,8 @@ class UserRead(BaseModel):
         },
     )
 
-    id: int = Field(description="User identifier.")
-    email: EmailStr = Field(description="Account email.")
-    role: str = Field(
-        description="Role used to derive token scopes (`user` or `admin`)."
-    )
-    is_active: bool = Field(
-        description="Disabled accounts cannot log in or refresh tokens."
-    )
-    created_at: datetime = Field(description="Account creation timestamp (UTC).")
+    id: int = Field(description="使用者識別碼。")
+    email: EmailStr = Field(description="帳號 email。")
+    role: str = Field(description="用於衍生 token scopes 的角色（`user` 或 `admin`）。")
+    is_active: bool = Field(description="停用後無法登入或刷新 token。")
+    created_at: datetime = Field(description="帳號建立時間（UTC）。")

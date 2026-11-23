@@ -14,6 +14,7 @@
 - **密碼政策**：最短 `PASSWORD_MIN_LENGTH`（預設 8）、最長 128；email 以小寫儲存與查詢。
 - **使用者狀態**：`is_active=false` 無法登入或刷新；`/auth/me` 會回 403。
 - **端點**：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`。
+- **模組分工**：`users` 負責使用者資料（`register_user`、`get_profile`、`normalize_email`）與 `register`、`me` 端點；`auth` 負責 `login`、`refresh`、`logout` 與 token 簽發。兩者對外路徑皆為 `/api/v1/auth/...`。
 - 尚未實作：email 驗證、密碼重設、登入速率限制/帳號鎖定、access token 撤銷（jti 黑名單或 token version）、refresh token 過期清理。
 
 ## Catalog（`catalog` 領域，現行參考實作）

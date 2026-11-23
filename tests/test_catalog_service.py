@@ -9,12 +9,14 @@ from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.pagination import PageParams
 from app.modules.catalog import service as catalog_service
 from app.modules.catalog.models import (
+    AttributeModel,
     AttributeValueModel,
     CategoryModel,
     ProductModel,
     SkuAttributeValueModel,
     SkuModel,
 )
+from app.modules.catalog.repository import CategoryRepository
 from app.modules.catalog.schemas import (
     AttributeValueCreate,
     CategoryCreate,
@@ -138,31 +140,41 @@ class CatalogCategoryServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_list_categories_builds_tree(self):
         parent = make_category(1, "服飾")
         child = make_category(2, "上衣", parent_id=1)
-        self.db.execute = AsyncMock(
-            return_value=make_sync_execute_result([parent, child])
-        )
-
-        tree = await catalog_service.list_categories(self.db)
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.list_active = AsyncMock(return_value=[parent, child])
+            tree = await catalog_service.list_categories(self.db)
 
         self.assertEqual(len(tree), 1)
         self.assertEqual(tree[0].name, "服飾")
         self.assertEqual(len(tree[0].children), 1)
         self.assertEqual(tree[0].children[0].name, "上衣")
 
-    async def test_list_categories_excludes_inactive(self):
-        # 過濾由 SQL WHERE is_active 負責，mock DB 只回傳 active 資料列
+    async def test_category_repository_list_active_filters_inactive(self):
         active = make_category(1, "服飾", is_active=True)
-        child = make_category(3, "上衣", parent_id=1, is_active=True)
-        execute = AsyncMock(return_value=make_sync_execute_result([active, child]))
+        execute = AsyncMock(return_value=make_sync_execute_result([active]))
         self.db.execute = execute
 
-        tree = await catalog_service.list_categories(self.db)
+        rows = await CategoryRepository(self.db).list_active()
 
         # 確認查詢條件包含 is_active 過濾
         stmt = execute.call_args.args[0]
         self.assertIn("is_active", str(stmt))
-        self.assertEqual([n.name for n in tree], ["服飾"])
-        self.assertEqual(len(tree[0].children), 1)
+        self.assertEqual([r.name for r in rows], ["服飾"])
+
+    async def test_list_attributes_uses_repository(self):
+        attr = AttributeModel(
+            id=1,
+            name="color",
+            label="顏色",
+            is_active=True,
+            created_at=now(),
+            updated_at=now(),
+        )
+        with patch("app.modules.catalog.service.AttributeRepository") as repo_cls:
+            repo_cls.return_value.list_all = AsyncMock(return_value=[attr])
+            result = await catalog_service.list_attributes(self.db)
+
+        self.assertEqual([a.label for a in result], ["顏色"])
 
     async def test_create_category_rejects_missing_parent(self):
         with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:

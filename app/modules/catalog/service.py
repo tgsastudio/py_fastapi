@@ -1,6 +1,5 @@
 import logging
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, NotFoundError
@@ -44,11 +43,7 @@ logger = logging.getLogger(__name__)
 
 # ── 分類 ──────────────────────────────────────────────
 async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
-    result = await db.execute(
-        select(CategoryModel)
-        .where(CategoryModel.is_active.is_(True))
-        .order_by(CategoryModel.id)
-    )
+    categories = await CategoryRepository(db).list_active()
     nodes: dict[int, CategoryTreeRead] = {
         n.id: CategoryTreeRead(
             id=n.id,
@@ -58,7 +53,7 @@ async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
             created_at=n.created_at,
             updated_at=n.updated_at,
         )
-        for n in result.scalars().all()
+        for n in categories
     }
     roots: list[CategoryTreeRead] = []
     for node in nodes.values():
@@ -129,8 +124,8 @@ async def delete_category(db: AsyncSession, category_id: int) -> bool:
 
 # ── 規格屬性 ───────────────────────────────────────────
 async def list_attributes(db: AsyncSession) -> list[AttributeRead]:
-    result = await db.execute(select(AttributeModel).order_by(AttributeModel.id))
-    return [AttributeRead.model_validate(r) for r in result.scalars().all()]
+    attributes = await AttributeRepository(db).list_all()
+    return [AttributeRead.model_validate(a) for a in attributes]
 
 
 async def create_attribute(db: AsyncSession, payload: AttributeCreate) -> AttributeRead:

@@ -17,6 +17,15 @@ from app.modules.catalog.models import (
 class CategoryRepository(BaseRepository[CategoryModel]):
     model = CategoryModel
 
+    async def list_active(self) -> Sequence[CategoryModel]:
+        statement = (
+            select(CategoryModel)
+            .where(CategoryModel.is_active.is_(True))
+            .order_by(CategoryModel.id)
+        )
+        result = await self.session.execute(statement)
+        return result.scalars().all()
+
 
 class ProductRepository(BaseRepository[ProductModel]):
     model = ProductModel
@@ -40,6 +49,11 @@ class ProductRepository(BaseRepository[ProductModel]):
 
 class AttributeRepository(BaseRepository[AttributeModel]):
     model = AttributeModel
+
+    async def list_all(self) -> Sequence[AttributeModel]:
+        statement = select(AttributeModel).order_by(AttributeModel.id)
+        result = await self.session.execute(statement)
+        return result.scalars().all()
 
     async def get_with_values(self, attribute_id: int) -> AttributeModel | None:
         statement = (

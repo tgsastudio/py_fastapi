@@ -1,10 +1,15 @@
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
 
-from sqlalchemy import select
+from pydantic import TypeAdapter, ValidationError
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.pagination import Page, PageParams
+from app.db.redis import cache_get, cache_setex
 from app.db.uow import UnitOfWork
 from app.modules.catalog.models import (
     AttributeModel,
@@ -41,14 +46,71 @@ from app.modules.catalog.schemas import (
 
 logger = logging.getLogger(__name__)
 
+CACHE_TTL_SECONDS = 60
+CATALOG_VERSION_KEY = "catalog:version"
+
+_CATEGORY_TREE = TypeAdapter(list[CategoryTreeRead])
+_ATTRIBUTE_LIST = TypeAdapter(list[AttributeRead])
+_PRODUCT_PAGE = TypeAdapter(Page[ProductRead])
+_PRODUCT_DETAIL = TypeAdapter(ProductDetailRead)
+
+
+async def _cache_version(redis: Redis | None) -> int | None:
+    """讀取 catalog 全域快取版本；Redis 不可用（或未提供）時回 None 以降級查 DB。"""
+    if redis is None:
+        return None
+    try:
+        return int(await redis.get(CATALOG_VERSION_KEY) or 0)
+    except RedisError:
+        logger.warning("Redis unavailable while reading cache version", exc_info=True)
+        return None
+
+
+async def _bump_cache_version(redis: Redis | None) -> None:
+    """DB commit 成功後推進版本，使舊快取失效。"""
+    if redis is None:
+        return
+    try:
+        await redis.incr(CATALOG_VERSION_KEY)
+    except RedisError:
+        logger.warning("Redis unavailable while invalidating cache", exc_info=True)
+
+
+async def _cached[T](
+    redis: Redis | None,
+    name: str,
+    adapter: TypeAdapter[Any],
+    loader: Callable[[], Awaitable[T]],
+) -> T:
+    version = await _cache_version(redis)
+    key = f"catalog:{name}:{version}" if version is not None else None
+    if redis is not None and key is not None:
+        cached = await cache_get(redis, key)
+        if cached is not None:
+            try:
+                return adapter.validate_json(cached)
+            except ValidationError:
+                logger.warning("Invalid catalog cache payload key=%s", key)
+    value = await loader()
+    # 不快取「不存在」結果
+    if redis is not None and key is not None and value is not None:
+        await cache_setex(
+            redis, key, adapter.dump_json(value).decode(), ttl=CACHE_TTL_SECONDS
+        )
+    return value
+
 
 # ── 分類 ──────────────────────────────────────────────
-async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
-    result = await db.execute(
-        select(CategoryModel)
-        .where(CategoryModel.is_active.is_(True))
-        .order_by(CategoryModel.id)
+async def list_categories(
+    db: AsyncSession, redis: Redis | None = None
+) -> list[CategoryTreeRead]:
+    return await _cached(
+        redis, "categories", _CATEGORY_TREE, lambda: _load_category_tree(db)
     )
+
+
+async def _load_category_tree(db: AsyncSession) -> list[CategoryTreeRead]:
+    categories = await CategoryRepository(db).list_active()
     nodes: dict[int, CategoryTreeRead] = {
         n.id: CategoryTreeRead(
             id=n.id,
@@ -58,7 +120,7 @@ async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
             created_at=n.created_at,
             updated_at=n.updated_at,
         )
-        for n in result.scalars().all()
+        for n in categories
     }
     roots: list[CategoryTreeRead] = []
     for node in nodes.values():
@@ -69,7 +131,9 @@ async def list_categories(db: AsyncSession) -> list[CategoryTreeRead]:
     return roots
 
 
-async def create_category(db: AsyncSession, payload: CategoryCreate) -> CategoryRead:
+async def create_category(
+    db: AsyncSession, payload: CategoryCreate, redis: Redis | None = None
+) -> CategoryRead:
     if payload.parent_id is not None:
         parent = await CategoryRepository(db).get(payload.parent_id)
         if parent is None:
@@ -77,12 +141,16 @@ async def create_category(db: AsyncSession, payload: CategoryCreate) -> Category
     model = CategoryModel(**payload.model_dump())
     async with UnitOfWork(db):
         await CategoryRepository(db).add(model)
+    await _bump_cache_version(redis)
     await db.refresh(model)
     return CategoryRead.model_validate(model)
 
 
 async def update_category(
-    db: AsyncSession, category_id: int, payload: CategoryUpdate
+    db: AsyncSession,
+    category_id: int,
+    payload: CategoryUpdate,
+    redis: Redis | None = None,
 ) -> CategoryRead | None:
     repository = CategoryRepository(db)
     model = await repository.get(category_id)
@@ -113,30 +181,45 @@ async def update_category(
         for field, value in data.items():
             setattr(model, field, value)
         await repository.flush()
+    await _bump_cache_version(redis)
     await db.refresh(model)
     return CategoryRead.model_validate(model)
 
 
-async def delete_category(db: AsyncSession, category_id: int) -> bool:
+async def delete_category(
+    db: AsyncSession, category_id: int, redis: Redis | None = None
+) -> bool:
     repository = CategoryRepository(db)
     model = await repository.get(category_id)
     if model is None:
         return False
     async with UnitOfWork(db):
         await repository.delete(model)
+    await _bump_cache_version(redis)
     return True
 
 
 # ── 規格屬性 ───────────────────────────────────────────
-async def list_attributes(db: AsyncSession) -> list[AttributeRead]:
-    result = await db.execute(select(AttributeModel).order_by(AttributeModel.id))
-    return [AttributeRead.model_validate(r) for r in result.scalars().all()]
+async def list_attributes(
+    db: AsyncSession, redis: Redis | None = None
+) -> list[AttributeRead]:
+    return await _cached(
+        redis, "attributes", _ATTRIBUTE_LIST, lambda: _load_attributes(db)
+    )
 
 
-async def create_attribute(db: AsyncSession, payload: AttributeCreate) -> AttributeRead:
+async def _load_attributes(db: AsyncSession) -> list[AttributeRead]:
+    attributes = await AttributeRepository(db).list_all()
+    return [AttributeRead.model_validate(a) for a in attributes]
+
+
+async def create_attribute(
+    db: AsyncSession, payload: AttributeCreate, redis: Redis | None = None
+) -> AttributeRead:
     model = AttributeModel(**payload.model_dump())
     async with UnitOfWork(db):
         await AttributeRepository(db).add(model)
+    await _bump_cache_version(redis)
     await db.refresh(model)
     return AttributeRead.model_validate(model)
 
@@ -151,7 +234,10 @@ async def list_attribute_values(
 
 
 async def create_attribute_value(
-    db: AsyncSession, attribute_id: int, payload: AttributeValueCreate
+    db: AsyncSession,
+    attribute_id: int,
+    payload: AttributeValueCreate,
+    redis: Redis | None = None,
 ) -> AttributeValueRead:
     attribute = await AttributeRepository(db).get(attribute_id)
     if attribute is None:
@@ -159,6 +245,7 @@ async def create_attribute_value(
     model = AttributeValueModel(attribute_id=attribute_id, **payload.model_dump())
     async with UnitOfWork(db):
         await AttributeValueRepository(db).add(model)
+    await _bump_cache_version(redis)
     await db.refresh(model)
     return AttributeValueRead.model_validate(model)
 
@@ -184,7 +271,18 @@ def _product_detail_read(product: ProductModel) -> ProductDetailRead:
     )
 
 
-async def list_products(db: AsyncSession, page: PageParams) -> Page[ProductRead]:
+async def list_products(
+    db: AsyncSession, page: PageParams, redis: Redis | None = None
+) -> Page[ProductRead]:
+    return await _cached(
+        redis,
+        f"products:{page.limit}:{page.offset}",
+        _PRODUCT_PAGE,
+        lambda: _load_product_page(db, page),
+    )
+
+
+async def _load_product_page(db: AsyncSession, page: PageParams) -> Page[ProductRead]:
     repository = ProductRepository(db)
     rows = await repository.list(offset=page.offset, limit=page.limit)
     total = await repository.count()
@@ -196,7 +294,9 @@ async def list_products(db: AsyncSession, page: PageParams) -> Page[ProductRead]
     )
 
 
-async def create_product(db: AsyncSession, payload: ProductCreate) -> ProductRead:
+async def create_product(
+    db: AsyncSession, payload: ProductCreate, redis: Redis | None = None
+) -> ProductRead:
     repository = ProductRepository(db)
     if payload.category_id is not None:
         category = await CategoryRepository(db).get(payload.category_id)
@@ -205,11 +305,25 @@ async def create_product(db: AsyncSession, payload: ProductCreate) -> ProductRea
     model = ProductModel(**payload.model_dump())
     async with UnitOfWork(db):
         await repository.add(model)
+    await _bump_cache_version(redis)
     await db.refresh(model)
     return ProductRead.model_validate(model)
 
 
-async def get_product(db: AsyncSession, product_id: int) -> ProductDetailRead | None:
+async def get_product(
+    db: AsyncSession, product_id: int, redis: Redis | None = None
+) -> ProductDetailRead | None:
+    return await _cached(
+        redis,
+        f"product:{product_id}",
+        _PRODUCT_DETAIL,
+        lambda: _load_product_detail(db, product_id),
+    )
+
+
+async def _load_product_detail(
+    db: AsyncSession, product_id: int
+) -> ProductDetailRead | None:
     product = await ProductRepository(db).get_detail(product_id)
     if product is None:
         return None
@@ -217,7 +331,10 @@ async def get_product(db: AsyncSession, product_id: int) -> ProductDetailRead | 
 
 
 async def update_product(
-    db: AsyncSession, product_id: int, payload: ProductUpdate
+    db: AsyncSession,
+    product_id: int,
+    payload: ProductUpdate,
+    redis: Redis | None = None,
 ) -> ProductRead | None:
     repository = ProductRepository(db)
     model = await repository.get(product_id)
@@ -233,17 +350,21 @@ async def update_product(
         for field, value in data.items():
             setattr(model, field, value)
         await repository.flush()
+    await _bump_cache_version(redis)
     await db.refresh(model)
     return ProductRead.model_validate(model)
 
 
-async def delete_product(db: AsyncSession, product_id: int) -> bool:
+async def delete_product(
+    db: AsyncSession, product_id: int, redis: Redis | None = None
+) -> bool:
     repository = ProductRepository(db)
     model = await repository.get(product_id)
     if model is None:
         return False
     async with UnitOfWork(db):
         await repository.delete(model)
+    await _bump_cache_version(redis)
     return True
 
 
@@ -256,7 +377,12 @@ async def list_skus(db: AsyncSession, product_id: int) -> list[SkuRead]:
     return [_sku_read(s) for s in product.skus]
 
 
-async def create_sku(db: AsyncSession, product_id: int, payload: SkuCreate) -> SkuRead:
+async def create_sku(
+    db: AsyncSession,
+    product_id: int,
+    payload: SkuCreate,
+    redis: Redis | None = None,
+) -> SkuRead:
     product = await ProductRepository(db).get(product_id)
     if product is None:
         raise NotFoundError("Product not found")
@@ -277,6 +403,7 @@ async def create_sku(db: AsyncSession, product_id: int, payload: SkuCreate) -> S
         for av in attribute_values:
             db.add(SkuAttributeValueModel(sku_id=model.id, attribute_value_id=av.id))
         await db.flush()
+    await _bump_cache_version(redis)
     sku = await SkuRepository(db).get_detail(model.id)
     if sku is None:
         raise BadRequestError("Failed to create sku")
@@ -291,7 +418,7 @@ async def get_sku(db: AsyncSession, sku_id: int) -> SkuRead | None:
 
 
 async def update_sku(
-    db: AsyncSession, sku_id: int, payload: SkuUpdate
+    db: AsyncSession, sku_id: int, payload: SkuUpdate, redis: Redis | None = None
 ) -> SkuRead | None:
     repository = SkuRepository(db)
     model = await repository.get_detail(sku_id)
@@ -318,6 +445,7 @@ async def update_sku(
                     SkuAttributeValueModel(sku_id=model.id, attribute_value_id=av.id)
                 )
         await repository.flush()
+    await _bump_cache_version(redis)
     sku = await repository.get_detail(sku_id)
     if sku is None:
         return None
@@ -325,11 +453,12 @@ async def update_sku(
     return _sku_read(sku)
 
 
-async def delete_sku(db: AsyncSession, sku_id: int) -> bool:
+async def delete_sku(db: AsyncSession, sku_id: int, redis: Redis | None = None) -> bool:
     repository = SkuRepository(db)
     model = await repository.get_detail(sku_id)
     if model is None:
         return False
     async with UnitOfWork(db):
         await repository.delete(model)
+    await _bump_cache_version(redis)
     return True

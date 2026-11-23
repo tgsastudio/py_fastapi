@@ -5,11 +5,10 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import ConflictError, ForbiddenError, UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
-    hash_password,
     hash_refresh_token,
     verify_password_or_dummy,
 )
@@ -20,19 +19,14 @@ from app.modules.auth.repository import RefreshTokenRepository
 from app.modules.auth.schemas import LoginRequest, TokenPair
 from app.modules.users.models import UserModel
 from app.modules.users.repository import UserRepository
-from app.modules.users.schemas import UserCreate, UserRead
+from app.modules.users.service import normalize_email
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ROLE = "user"
 ROLE_SCOPES: dict[str, list[str]] = {
     "user": ["items:read"],
-    "admin": ["items:read", "items:write"],
+    "admin": ["items:read", "items:write", "catalog:write"],
 }
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 def scopes_for_role(role: str) -> list[str]:
@@ -64,24 +58,6 @@ def _new_refresh_record(user_id: int, now: datetime) -> tuple[str, RefreshTokenM
     record.token_hash = hash_refresh_token(token)
     record.expires_at = now + timedelta(days=settings.refresh_token_expire_days)
     return token, record
-
-
-async def register_user(db: AsyncSession, payload: UserCreate) -> UserRead:
-    email = normalize_email(payload.email)
-    repository = UserRepository(db)
-    if await repository.get_by_email(email) is not None:
-        raise ConflictError("Email is already registered")
-
-    user = UserModel()
-    user.email = email
-    user.hashed_password = hash_password(payload.password)
-    user.role = DEFAULT_ROLE
-    user.is_active = True
-
-    async with UnitOfWork(db):
-        await repository.add(user)
-    await db.refresh(user)
-    return UserRead.model_validate(user)
 
 
 async def authenticate_user(db: AsyncSession, payload: LoginRequest) -> UserModel:
@@ -172,17 +148,3 @@ async def revoke_refresh_token(
             max(0, int((record.expires_at - datetime.now(UTC)).total_seconds())) or 300
         )
         await cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)
-
-
-async def get_profile(db: AsyncSession, subject: str) -> UserRead:
-    try:
-        user_id = int(subject)
-    except ValueError as exc:
-        raise UnauthorizedError("Invalid token subject") from exc
-
-    user = await UserRepository(db).get(user_id)
-    if user is None:
-        raise UnauthorizedError("User no longer exists")
-    if not user.is_active:
-        raise ForbiddenError("Account is inactive")
-    return UserRead.model_validate(user)

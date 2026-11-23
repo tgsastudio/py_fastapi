@@ -1,8 +1,8 @@
 from typing import Any
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Depends, Response, status
 
-from app.api.deps import SessionDep
+from app.api.deps import RedisDep, SessionDep, require_scopes
 from app.core.exceptions import NotFoundError
 from app.core.pagination import Page, PageParamsDep
 from app.modules.catalog import service as catalog_service
@@ -25,6 +25,8 @@ from app.modules.catalog.schemas import (
 )
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
+
+WRITE_DEPENDENCIES = [Depends(require_scopes("catalog:write"))]
 
 CREATED = "已建立。"
 UPDATED = "已更新。"
@@ -59,31 +61,37 @@ def _responses(
     summary="以樹狀結構取得分類",
     response_description=LISTED,
 )
-async def list_categories(db: SessionDep) -> list[CategoryTreeRead]:
-    return await catalog_service.list_categories(db)
+async def list_categories(db: SessionDep, redis: RedisDep) -> list[CategoryTreeRead]:
+    return await catalog_service.list_categories(db, redis=redis)
 
 
 @router.post(
     "/categories",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=CategoryRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立分類",
     responses=_responses(status.HTTP_201_CREATED, CREATED),
 )
-async def create_category(payload: CategoryCreate, db: SessionDep) -> CategoryRead:
-    return await catalog_service.create_category(db, payload)
+async def create_category(
+    payload: CategoryCreate, db: SessionDep, redis: RedisDep
+) -> CategoryRead:
+    return await catalog_service.create_category(db, payload, redis=redis)
 
 
 @router.patch(
     "/categories/{category_id}",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=CategoryRead,
     summary="更新分類",
     responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
 )
 async def update_category(
-    category_id: int, payload: CategoryUpdate, db: SessionDep
+    category_id: int, payload: CategoryUpdate, db: SessionDep, redis: RedisDep
 ) -> CategoryRead:
-    updated = await catalog_service.update_category(db, category_id, payload)
+    updated = await catalog_service.update_category(
+        db, category_id, payload, redis=redis
+    )
     if updated is None:
         raise NotFoundError("Category not found")
     return updated
@@ -91,12 +99,15 @@ async def update_category(
 
 @router.delete(
     "/categories/{category_id}",
+    dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="刪除分類",
     responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
 )
-async def delete_category(category_id: int, db: SessionDep) -> Response:
-    deleted = await catalog_service.delete_category(db, category_id)
+async def delete_category(
+    category_id: int, db: SessionDep, redis: RedisDep
+) -> Response:
+    deleted = await catalog_service.delete_category(db, category_id, redis=redis)
     if not deleted:
         raise NotFoundError("Category not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -108,19 +119,22 @@ async def delete_category(category_id: int, db: SessionDep) -> Response:
     summary="取得規格屬性定義列表",
     response_description=LISTED,
 )
-async def list_attributes(db: SessionDep) -> list[AttributeRead]:
-    return await catalog_service.list_attributes(db)
+async def list_attributes(db: SessionDep, redis: RedisDep) -> list[AttributeRead]:
+    return await catalog_service.list_attributes(db, redis=redis)
 
 
 @router.post(
     "/attributes",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=AttributeRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立規格屬性定義",
     responses=_responses(status.HTTP_201_CREATED, CREATED),
 )
-async def create_attribute(payload: AttributeCreate, db: SessionDep) -> AttributeRead:
-    return await catalog_service.create_attribute(db, payload)
+async def create_attribute(
+    payload: AttributeCreate, db: SessionDep, redis: RedisDep
+) -> AttributeRead:
+    return await catalog_service.create_attribute(db, payload, redis=redis)
 
 
 @router.get(
@@ -137,15 +151,18 @@ async def list_attribute_values(
 
 @router.post(
     "/attributes/{attribute_id}/values",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=AttributeValueRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立規格屬性值",
     responses=_responses(status.HTTP_201_CREATED, CREATED, not_found=True),
 )
 async def create_attribute_value(
-    attribute_id: int, payload: AttributeValueCreate, db: SessionDep
+    attribute_id: int, payload: AttributeValueCreate, db: SessionDep, redis: RedisDep
 ) -> AttributeValueRead:
-    return await catalog_service.create_attribute_value(db, attribute_id, payload)
+    return await catalog_service.create_attribute_value(
+        db, attribute_id, payload, redis=redis
+    )
 
 
 @router.get(
@@ -154,19 +171,24 @@ async def create_attribute_value(
     summary="取得商品列表",
     responses=_responses(status.HTTP_200_OK, LISTED),
 )
-async def list_products(db: SessionDep, page: PageParamsDep) -> Page[ProductRead]:
-    return await catalog_service.list_products(db, page)
+async def list_products(
+    db: SessionDep, redis: RedisDep, page: PageParamsDep
+) -> Page[ProductRead]:
+    return await catalog_service.list_products(db, page, redis=redis)
 
 
 @router.post(
     "/products",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=ProductRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立商品",
     responses=_responses(status.HTTP_201_CREATED, CREATED),
 )
-async def create_product(payload: ProductCreate, db: SessionDep) -> ProductRead:
-    return await catalog_service.create_product(db, payload)
+async def create_product(
+    payload: ProductCreate, db: SessionDep, redis: RedisDep
+) -> ProductRead:
+    return await catalog_service.create_product(db, payload, redis=redis)
 
 
 @router.get(
@@ -179,8 +201,10 @@ async def create_product(payload: ProductCreate, db: SessionDep) -> ProductRead:
         not_found=True,
     ),
 )
-async def get_product(product_id: int, db: SessionDep) -> ProductDetailRead:
-    product = await catalog_service.get_product(db, product_id)
+async def get_product(
+    product_id: int, db: SessionDep, redis: RedisDep
+) -> ProductDetailRead:
+    product = await catalog_service.get_product(db, product_id, redis=redis)
     if product is None:
         raise NotFoundError("Product not found")
     return product
@@ -188,14 +212,15 @@ async def get_product(product_id: int, db: SessionDep) -> ProductDetailRead:
 
 @router.patch(
     "/products/{product_id}",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=ProductRead,
     summary="更新商品",
     responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
 )
 async def update_product(
-    product_id: int, payload: ProductUpdate, db: SessionDep
+    product_id: int, payload: ProductUpdate, db: SessionDep, redis: RedisDep
 ) -> ProductRead:
-    updated = await catalog_service.update_product(db, product_id, payload)
+    updated = await catalog_service.update_product(db, product_id, payload, redis=redis)
     if updated is None:
         raise NotFoundError("Product not found")
     return updated
@@ -203,12 +228,13 @@ async def update_product(
 
 @router.delete(
     "/products/{product_id}",
+    dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="刪除商品（連帶刪除 SKU）",
     responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
 )
-async def delete_product(product_id: int, db: SessionDep) -> Response:
-    deleted = await catalog_service.delete_product(db, product_id)
+async def delete_product(product_id: int, db: SessionDep, redis: RedisDep) -> Response:
+    deleted = await catalog_service.delete_product(db, product_id, redis=redis)
     if not deleted:
         raise NotFoundError("Product not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -226,13 +252,16 @@ async def list_skus(product_id: int, db: SessionDep) -> list[SkuRead]:
 
 @router.post(
     "/products/{product_id}/skus",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=SkuRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立 SKU",
     responses=_responses(status.HTTP_201_CREATED, CREATED, not_found=True),
 )
-async def create_sku(product_id: int, payload: SkuCreate, db: SessionDep) -> SkuRead:
-    return await catalog_service.create_sku(db, product_id, payload)
+async def create_sku(
+    product_id: int, payload: SkuCreate, db: SessionDep, redis: RedisDep
+) -> SkuRead:
+    return await catalog_service.create_sku(db, product_id, payload, redis=redis)
 
 
 @router.get(
@@ -250,12 +279,15 @@ async def get_sku(sku_id: int, db: SessionDep) -> SkuRead:
 
 @router.patch(
     "/skus/{sku_id}",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=SkuRead,
     summary="更新 SKU",
     responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
 )
-async def update_sku(sku_id: int, payload: SkuUpdate, db: SessionDep) -> SkuRead:
-    updated = await catalog_service.update_sku(db, sku_id, payload)
+async def update_sku(
+    sku_id: int, payload: SkuUpdate, db: SessionDep, redis: RedisDep
+) -> SkuRead:
+    updated = await catalog_service.update_sku(db, sku_id, payload, redis=redis)
     if updated is None:
         raise NotFoundError("SKU not found")
     return updated
@@ -263,12 +295,13 @@ async def update_sku(sku_id: int, payload: SkuUpdate, db: SessionDep) -> SkuRead
 
 @router.delete(
     "/skus/{sku_id}",
+    dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="刪除 SKU",
     responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
 )
-async def delete_sku(sku_id: int, db: SessionDep) -> Response:
-    deleted = await catalog_service.delete_sku(db, sku_id)
+async def delete_sku(sku_id: int, db: SessionDep, redis: RedisDep) -> Response:
+    deleted = await catalog_service.delete_sku(db, sku_id, redis=redis)
     if not deleted:
         raise NotFoundError("SKU not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

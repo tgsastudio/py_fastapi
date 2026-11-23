@@ -3,18 +3,22 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.pagination import PageParams
 from app.modules.catalog import service as catalog_service
 from app.modules.catalog.models import (
+    AttributeModel,
     AttributeValueModel,
     CategoryModel,
     ProductModel,
     SkuAttributeValueModel,
     SkuModel,
 )
+from app.modules.catalog.repository import CategoryRepository
 from app.modules.catalog.schemas import (
     AttributeValueCreate,
     CategoryCreate,
@@ -138,31 +142,41 @@ class CatalogCategoryServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_list_categories_builds_tree(self):
         parent = make_category(1, "服飾")
         child = make_category(2, "上衣", parent_id=1)
-        self.db.execute = AsyncMock(
-            return_value=make_sync_execute_result([parent, child])
-        )
-
-        tree = await catalog_service.list_categories(self.db)
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.list_active = AsyncMock(return_value=[parent, child])
+            tree = await catalog_service.list_categories(self.db)
 
         self.assertEqual(len(tree), 1)
         self.assertEqual(tree[0].name, "服飾")
         self.assertEqual(len(tree[0].children), 1)
         self.assertEqual(tree[0].children[0].name, "上衣")
 
-    async def test_list_categories_excludes_inactive(self):
-        # 過濾由 SQL WHERE is_active 負責，mock DB 只回傳 active 資料列
+    async def test_category_repository_list_active_filters_inactive(self):
         active = make_category(1, "服飾", is_active=True)
-        child = make_category(3, "上衣", parent_id=1, is_active=True)
-        execute = AsyncMock(return_value=make_sync_execute_result([active, child]))
+        execute = AsyncMock(return_value=make_sync_execute_result([active]))
         self.db.execute = execute
 
-        tree = await catalog_service.list_categories(self.db)
+        rows = await CategoryRepository(self.db).list_active()
 
         # 確認查詢條件包含 is_active 過濾
         stmt = execute.call_args.args[0]
         self.assertIn("is_active", str(stmt))
-        self.assertEqual([n.name for n in tree], ["服飾"])
-        self.assertEqual(len(tree[0].children), 1)
+        self.assertEqual([r.name for r in rows], ["服飾"])
+
+    async def test_list_attributes_uses_repository(self):
+        attr = AttributeModel(
+            id=1,
+            name="color",
+            label="顏色",
+            is_active=True,
+            created_at=now(),
+            updated_at=now(),
+        )
+        with patch("app.modules.catalog.service.AttributeRepository") as repo_cls:
+            repo_cls.return_value.list_all = AsyncMock(return_value=[attr])
+            result = await catalog_service.list_attributes(self.db)
+
+        self.assertEqual([a.label for a in result], ["顏色"])
 
     async def test_create_category_rejects_missing_parent(self):
         with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
@@ -418,6 +432,123 @@ class CatalogSkuServiceTests(unittest.IsolatedAsyncioTestCase):
             repo_cls.return_value.get_detail = AsyncMock(return_value=None)
             result = await catalog_service.delete_sku(self.db, 999)
         self.assertFalse(result)
+
+
+def make_redis(store: dict[str, str] | None = None) -> tuple[MagicMock, dict[str, str]]:
+    data: dict[str, str] = {} if store is None else store
+
+    async def get(key: str) -> str | None:
+        return data.get(key)
+
+    async def setex(key: str, ttl: int, value: str) -> None:
+        data[key] = value
+
+    async def incr(key: str) -> int:
+        data[key] = str(int(data.get(key, "0")) + 1)
+        return int(data[key])
+
+    redis = MagicMock(spec=Redis)
+    redis.get = AsyncMock(side_effect=get)
+    redis.setex = AsyncMock(side_effect=setex)
+    redis.incr = AsyncMock(side_effect=incr)
+    return redis, data
+
+
+class CatalogCacheTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = AsyncMock(spec=AsyncSession)
+
+    async def test_list_categories_served_from_cache_on_second_call(self):
+        redis, store = make_redis()
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.list_active = AsyncMock(
+                return_value=[make_category(1, "服飾")]
+            )
+
+            first = await catalog_service.list_categories(self.db, redis)
+            second = await catalog_service.list_categories(self.db, redis)
+
+        repo_cls.return_value.list_active.assert_awaited_once()
+        self.assertIn("catalog:categories:0", store)
+        self.assertEqual([n.name for n in first], ["服飾"])
+        self.assertEqual([n.name for n in second], ["服飾"])
+
+    async def test_version_bump_invalidates_cached_value(self):
+        redis, store = make_redis()
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.list_active = AsyncMock(
+                return_value=[make_category(1, "服飾")]
+            )
+
+            await catalog_service.list_categories(self.db, redis)
+            store[catalog_service.CATALOG_VERSION_KEY] = "1"
+            await catalog_service.list_categories(self.db, redis)
+
+        self.assertEqual(repo_cls.return_value.list_active.await_count, 2)
+        self.assertIn("catalog:categories:1", store)
+
+    async def test_redis_failure_falls_back_to_db(self):
+        redis, _ = make_redis()
+        redis.get = AsyncMock(side_effect=RedisError("down"))
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.list_active = AsyncMock(
+                return_value=[make_category(1, "服飾")]
+            )
+
+            result = await catalog_service.list_categories(self.db, redis)
+
+        self.assertEqual([n.name for n in result], ["服飾"])
+        redis.setex.assert_not_awaited()
+
+    async def test_missing_product_is_not_cached(self):
+        redis, store = make_redis()
+        with patch("app.modules.catalog.service.ProductRepository") as repo_cls:
+            repo_cls.return_value.get_detail = AsyncMock(return_value=None)
+
+            result = await catalog_service.get_product(self.db, 999, redis)
+
+        self.assertIsNone(result)
+        redis.setex.assert_not_awaited()
+        self.assertEqual(store, {})
+
+    async def test_write_bumps_version_after_commit(self):
+        redis, store = make_redis()
+
+        async def assign_defaults(model: CategoryModel) -> None:
+            model.id = 1
+            model.is_active = True
+            model.created_at = now()
+            model.updated_at = now()
+
+        self.db.refresh.side_effect = assign_defaults
+        order: list[str] = []
+        self.db.commit.side_effect = lambda: order.append("commit")
+        redis.incr.side_effect = lambda key: order.append("incr")
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.add = AsyncMock()
+
+            await catalog_service.create_category(
+                self.db, CategoryCreate(name="服飾"), redis
+            )
+
+        self.assertEqual(order, ["commit", "incr"])
+
+    async def test_write_without_redis_skips_cache(self):
+        async def assign_defaults(model: CategoryModel) -> None:
+            model.id = 1
+            model.is_active = True
+            model.created_at = now()
+            model.updated_at = now()
+
+        self.db.refresh.side_effect = assign_defaults
+        with patch("app.modules.catalog.service.CategoryRepository") as repo_cls:
+            repo_cls.return_value.add = AsyncMock()
+
+            result = await catalog_service.create_category(
+                self.db, CategoryCreate(name="服飾")
+            )
+
+        self.assertEqual(result.name, "服飾")
 
 
 if __name__ == "__main__":

@@ -76,6 +76,11 @@ async def _bump_cache_version(redis: Redis | None) -> None:
         logger.warning("Redis unavailable while invalidating cache", exc_info=True)
 
 
+async def bump_catalog_cache_version(redis: Redis | None) -> None:
+    """讓其他領域在修改 catalog 快取資料後也能使快取失效。"""
+    await _bump_cache_version(redis)
+
+
 async def _cached[T](
     redis: Redis | None,
     name: str,

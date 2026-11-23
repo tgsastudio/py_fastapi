@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -323,6 +324,14 @@ class CatalogSkuServiceTests(unittest.IsolatedAsyncioTestCase):
                 await catalog_service.create_sku(
                     self.db, 999, SkuCreate(sku_code="X", price=Decimal("10"))
                 )
+
+    def test_sku_create_does_not_allow_direct_stock_assignment(self):
+        with self.assertRaises(ValidationError):
+            SkuCreate(sku_code="X", price=Decimal("10"), stock=5)
+
+    def test_sku_update_does_not_allow_direct_stock_assignment(self):
+        with self.assertRaises(ValidationError):
+            SkuUpdate(stock=5)
 
     async def test_create_sku_rejects_unknown_attribute_value(self):
         with (

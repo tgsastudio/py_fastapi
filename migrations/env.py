@@ -17,6 +17,7 @@ from app.modules.catalog.models import (  # noqa: F401
     SkuModel,
 )
 from app.modules.items.models import ItemModel  # noqa: F401
+from app.modules.inventory.models import InventoryAdjustmentModel  # noqa: F401
 from app.modules.users.models import UserModel  # noqa: F401
 
 config = context.config

@@ -6,6 +6,7 @@
 ```mermaid
 erDiagram
     users ||--o{ refresh_tokens : "has many"
+    users ||--o{ inventory_adjustments : "adjusts stock"
     users {
         int id PK
         varchar email UK
@@ -69,6 +70,7 @@ erDiagram
         timestamptz updated_at
     }
     skus ||--|{ sku_attribute_values : "has many"
+    skus ||--o{ inventory_adjustments : "stock history"
     skus {
         int id PK
         int product_id FK
@@ -84,6 +86,16 @@ erDiagram
     sku_attribute_values {
         int sku_id PK,FK
         int attribute_value_id PK,FK
+    }
+    inventory_adjustments {
+        int id PK
+        int sku_id FK
+        int quantity_delta
+        int quantity_before
+        int quantity_after
+        varchar reason
+        int adjusted_by_id FK
+        timestamptz created_at
     }
 ```
 
@@ -107,6 +119,7 @@ erDiagram
 | `attributes` | 規格屬性定義 | 定義「有哪些種類的規格」，例如「顏色、尺寸、材質」。`name` 為程式內部使用的英文 key（`color`、`size`、`material`），`label` 為對外顯示的中文名稱（「顏色」、「尺寸」、「材質」）。 |
 | `attribute_values` | 規格屬性值 | 對應 `attributes` 的具體值，例如「紅」、「M」、「純棉」。`attribute_id + value` 必須唯一，避免同一屬性出現重複值。 |
 | `sku_attribute_values` | SKU／屬性組合 | 定義一個 SKU 有哪些屬性值。例如 `SKU-001-M-黑` = `color:黑` + `size:M`。此表決定商品詳情頁面要不要顯示選項、報價是否正確。屬於多對多關聯（SKU ↔ attribute_value）。 |
+| `inventory_adjustments` | 庫存異動 | 記錄 SKU 庫存的每次人工調整，包括調整量、前後數量、原因與操作者；SKU 刪除時異動紀錄連帶刪除，使用者刪除時操作者欄位設為空。 |
 
 ### 關聯摘要
 
@@ -119,4 +132,5 @@ erDiagram
 | `attributes` → `attribute_values` | 一對多 | 一種屬性有很多可選值。 |
 | `skus` → `sku_attribute_values` | 一對多 | 一個 SKU 對應多個屬性值。 |
 | `attribute_values` → `sku_attribute_values` | 一對多 | 一個屬性值可被很多 SKU 使用。 |
+| `skus` → `inventory_adjustments` | 一對多 | 一個 SKU 可有多筆庫存調整歷史。 |
 

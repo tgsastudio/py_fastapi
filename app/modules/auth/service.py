@@ -25,7 +25,13 @@ logger = logging.getLogger(__name__)
 
 ROLE_SCOPES: dict[str, list[str]] = {
     "user": ["items:read"],
-    "admin": ["items:read", "items:write", "catalog:write"],
+    "admin": [
+        "items:read",
+        "items:write",
+        "catalog:write",
+        "inventory:read",
+        "inventory:write",
+    ],
 }
 
 
@@ -86,10 +92,22 @@ async def refresh_tokens(
     now = datetime.now(UTC)
     token_hash = hash_refresh_token(refresh_token)
 
-    # ── Redis 快取：若已標記為撤銷，直接拒絕，避免 DB 查扣
+    # ── Redis 快取：若已標記為撤銷，仍需檢查是否為重放攻擊
     if redis is not None:
         cached = await cache_get(redis, f"revoked:{token_hash}")
         if cached == "1":
+            # 快取命中表示此 token 已撤銷。仍需查 DB 確認是否為重放，
+            # 若是則撤銷該使用者所有有效 refresh token。
+            repository = RefreshTokenRepository(db)
+            record = await repository.get_by_hash(token_hash, for_update=True)
+            if record is not None:
+                await repository.revoke_all_for_user(record.user_id, revoked_at=now)
+                await db.commit()
+                logger.warning(
+                    "Revoked refresh token replayed (via cache); "
+                    "all sessions revoked user_id=%s",
+                    record.user_id,
+                )
             raise UnauthorizedError("Refresh token has been revoked")
 
     repository = RefreshTokenRepository(db)

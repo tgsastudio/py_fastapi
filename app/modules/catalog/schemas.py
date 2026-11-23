@@ -102,21 +102,23 @@ class ProductDetailRead(ProductRead):
 
 # ── SKU ────────────────────────────────────────────────
 class SkuCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     sku_code: str = Field(min_length=1, max_length=64)
     barcode: str | None = None
     price: Decimal = Field(ge=0)
     compare_at_price: Decimal | None = Field(default=None, ge=0)
-    stock: int = Field(default=0, ge=0)
     is_active: bool = True
     attribute_value_ids: list[int] = Field(default_factory=list)
 
 
 class SkuUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     sku_code: str | None = Field(default=None, min_length=1, max_length=64)
     barcode: str | None = None
     price: Decimal | None = Field(default=None, ge=0)
     compare_at_price: Decimal | None = Field(default=None, ge=0)
-    stock: int | None = Field(default=None, ge=0)
     is_active: bool | None = None
     attribute_value_ids: list[int] | None = None
 

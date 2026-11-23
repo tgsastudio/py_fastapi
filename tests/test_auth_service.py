@@ -136,7 +136,14 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         payload = decode_access_token(result.access_token)
         self.assertEqual(payload["sub"], str(user.id))
         self.assertEqual(
-            payload["scopes"], ["items:read", "items:write", "catalog:write"]
+            payload["scopes"],
+            [
+                "items:read",
+                "items:write",
+                "catalog:write",
+                "inventory:read",
+                "inventory:write",
+            ],
         )
         self.db.commit.assert_awaited_once()
 
@@ -210,6 +217,37 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         token_repository.revoke_all_for_user.assert_awaited_once()
         self.db.commit.assert_awaited_once()
 
+    async def test_refresh_replay_cache_hit_revokes_all_sessions(self):
+        old_token = "old-refresh-token"
+        record = make_refresh_record(token=old_token)
+        redis = object()
+
+        with (
+            patch(
+                "app.modules.auth.service.cache_get", new=AsyncMock(return_value="1")
+            ) as cache_get,
+            patch(
+                "app.modules.auth.service.RefreshTokenRepository"
+            ) as token_repository_cls,
+        ):
+            token_repository = token_repository_cls.return_value
+            token_repository.get_by_hash = AsyncMock(return_value=record)
+            token_repository.revoke_all_for_user = AsyncMock()
+
+            with self.assertRaises(UnauthorizedError):
+                await service.refresh_tokens(self.db, old_token, redis)
+
+        cache_get.assert_awaited_once_with(
+            redis, f"revoked:{hash_refresh_token(old_token)}"
+        )
+        token_repository.get_by_hash.assert_awaited_once_with(
+            hash_refresh_token(old_token), for_update=True
+        )
+        token_repository.revoke_all_for_user.assert_awaited_once_with(
+            record.user_id, revoked_at=unittest.mock.ANY
+        )
+        self.db.commit.assert_awaited_once()
+
     async def test_refresh_rejects_inactive_user(self):
         record = make_refresh_record()
         user = make_user(is_active=False)
@@ -257,7 +295,13 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
     def test_scopes_for_known_and_unknown_roles(self):
         self.assertEqual(
             service.scopes_for_role("admin"),
-            ["items:read", "items:write", "catalog:write"],
+            [
+                "items:read",
+                "items:write",
+                "catalog:write",
+                "inventory:read",
+                "inventory:write",
+            ],
         )
         self.assertEqual(service.scopes_for_role("user"), ["items:read"])
         self.assertEqual(service.scopes_for_role("unknown"), [])

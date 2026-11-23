@@ -10,7 +10,7 @@
 - **刷新**：`POST /api/v1/auth/refresh` 以 `SELECT ... FOR UPDATE` 鎖定 refresh token，成功後撤銷舊 token 並簽發新 pair（rotation）。
 - **重放偵測**：已撤銷的 refresh token 再次出現時，撤銷該使用者所有有效 refresh token 並回 401。
 - **登出**：`POST /api/v1/auth/logout` 撤銷指定 refresh token（idempotent，回 204）；access token 為 stateless，仍會在到期前有效。
-- **角色 → scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`、`catalog:write`。`catalog` 的寫入端點（POST/PATCH/DELETE）以 `require_scopes("catalog:write")` 強制；`items` 為刻意開放的示範，尚未強制 scopes。
+- **角色 → scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`、`catalog:write`、`inventory:read`、`inventory:write`。`catalog` 的寫入端點（POST/PATCH/DELETE）以 `require_scopes("catalog:write")` 強制；`items` 為刻意開放的示範，尚未強制 scopes。
 - **密碼政策**：最短 `PASSWORD_MIN_LENGTH`（預設 8）、最長 128；email 以小寫儲存與查詢。
 - **使用者狀態**：`is_active=false` 無法登入或刷新；`/auth/me` 會回 403。
 - **端點**：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`。
@@ -37,6 +37,15 @@
   - 已快取：分類樹（`categories`）、規格屬性列表（`attributes`）、商品列表（`products:{limit}:{offset}`）、商品詳情（`product:{id}`）。其餘讀取（屬性值、SKU）直接查 DB。
   - 任何 catalog 寫入在 DB `commit` 成功後 `INCR catalog:version`，使所有 catalog 快取一次失效（商品詳情含 SKU、分類影響商品，採粗粒度以避免依賴遺漏）。
   - service 的 `redis` 參數為選填（`Redis | None = None`）；未提供或 Redis 不可用時降級直查 DB，不快取「不存在」結果。
+
+## 庫存管理（`inventory` 領域，現行）
+
+- 單一庫存池以 `skus.stock` 保存目前數量；建立 SKU 時庫存為 0，後續只可透過 inventory 異動 API 調整。
+- 每次調整新增一筆 `inventory_adjustments` 不可變異動紀錄，保存調整量、調整前後數量、原因、操作者與時間；migration 會為既有非零 SKU 建立期初紀錄。
+- 透過 `SELECT ... FOR UPDATE` 鎖 SKU，並在同一個 `UnitOfWork` 交易內更新庫存與新增紀錄。禁止調整後庫存小於 0 或超過 PostgreSQL Integer 上限。
+- 讀取端點需 `inventory:read`；調整端點需 `inventory:write`。現行 admin 角色具備這兩個 scope，user 不具備。
+- 異動成功 commit 後推進 `catalog:version`，避免商品詳情快取回傳舊庫存；Redis 不可用時仍以 DB 為準。
+- API：`GET /api/v1/inventory/skus/{sku_id}` 查詢目前庫存、`GET /api/v1/inventory/skus/{sku_id}/adjustments` 查分頁異動紀錄、`POST /api/v1/inventory/skus/{sku_id}/adjustments` 建立異動。
 
 ## 快取規則（`items` 示範實作）
 

@@ -46,7 +46,6 @@ async def adjust_inventory(
     redis: Redis | None,
     sku_id: int,
     payload: InventoryAdjustmentCreate,
-    adjusted_by_id: int | None = None,
     adjusted_by_admin_id: int | None = None,
 ) -> InventoryAdjustmentRead | None:
     repository = InventoryRepository(db)
@@ -67,7 +66,6 @@ async def adjust_inventory(
         quantity_before=quantity_before,
         quantity_after=quantity_after,
         reason=payload.reason,
-        adjusted_by_id=adjusted_by_id,
         adjusted_by_admin_id=adjusted_by_admin_id,
     )
     async with UnitOfWork(db):

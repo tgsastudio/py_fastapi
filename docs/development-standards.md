@@ -10,7 +10,7 @@
 - **刷新**：`POST /api/v1/auth/refresh` 以 `SELECT ... FOR UPDATE` 鎖定 refresh token，成功後撤銷舊 token 並簽發新 pair（rotation）。
 - **重放偵測**：已撤銷的 refresh token 再次出現時，撤銷該使用者所有有效 refresh token 並回 401。
 - **登出**：`POST /api/v1/auth/logout` 撤銷指定 refresh token（idempotent，回 204）；access token 為 stateless，仍會在到期前有效。
-- **角色 → scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`（目前僅作為 token claims，`items` 端點尚未強制）。
+- **角色 → scopes**：`user` → `items:read`；`admin` → `items:read`、`items:write`、`catalog:write`。`catalog` 的寫入端點（POST/PATCH/DELETE）以 `require_scopes("catalog:write")` 強制；`items` 為刻意開放的示範，尚未強制 scopes。
 - **密碼政策**：最短 `PASSWORD_MIN_LENGTH`（預設 8）、最長 128；email 以小寫儲存與查詢。
 - **使用者狀態**：`is_active=false` 無法登入或刷新；`/auth/me` 會回 403。
 - **端點**：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`。

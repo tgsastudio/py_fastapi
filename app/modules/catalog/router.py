@@ -1,8 +1,8 @@
 from typing import Any
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Depends, Response, status
 
-from app.api.deps import SessionDep
+from app.api.deps import SessionDep, require_scopes
 from app.core.exceptions import NotFoundError
 from app.core.pagination import Page, PageParamsDep
 from app.modules.catalog import service as catalog_service
@@ -25,6 +25,8 @@ from app.modules.catalog.schemas import (
 )
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
+
+WRITE_DEPENDENCIES = [Depends(require_scopes("catalog:write"))]
 
 CREATED = "已建立。"
 UPDATED = "已更新。"
@@ -65,6 +67,7 @@ async def list_categories(db: SessionDep) -> list[CategoryTreeRead]:
 
 @router.post(
     "/categories",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=CategoryRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立分類",
@@ -76,6 +79,7 @@ async def create_category(payload: CategoryCreate, db: SessionDep) -> CategoryRe
 
 @router.patch(
     "/categories/{category_id}",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=CategoryRead,
     summary="更新分類",
     responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
@@ -91,6 +95,7 @@ async def update_category(
 
 @router.delete(
     "/categories/{category_id}",
+    dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="刪除分類",
     responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
@@ -114,6 +119,7 @@ async def list_attributes(db: SessionDep) -> list[AttributeRead]:
 
 @router.post(
     "/attributes",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=AttributeRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立規格屬性定義",
@@ -137,6 +143,7 @@ async def list_attribute_values(
 
 @router.post(
     "/attributes/{attribute_id}/values",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=AttributeValueRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立規格屬性值",
@@ -160,6 +167,7 @@ async def list_products(db: SessionDep, page: PageParamsDep) -> Page[ProductRead
 
 @router.post(
     "/products",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=ProductRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立商品",
@@ -188,6 +196,7 @@ async def get_product(product_id: int, db: SessionDep) -> ProductDetailRead:
 
 @router.patch(
     "/products/{product_id}",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=ProductRead,
     summary="更新商品",
     responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
@@ -203,6 +212,7 @@ async def update_product(
 
 @router.delete(
     "/products/{product_id}",
+    dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="刪除商品（連帶刪除 SKU）",
     responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),
@@ -226,6 +236,7 @@ async def list_skus(product_id: int, db: SessionDep) -> list[SkuRead]:
 
 @router.post(
     "/products/{product_id}/skus",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=SkuRead,
     status_code=status.HTTP_201_CREATED,
     summary="建立 SKU",
@@ -250,6 +261,7 @@ async def get_sku(sku_id: int, db: SessionDep) -> SkuRead:
 
 @router.patch(
     "/skus/{sku_id}",
+    dependencies=WRITE_DEPENDENCIES,
     response_model=SkuRead,
     summary="更新 SKU",
     responses=_responses(status.HTTP_200_OK, UPDATED, not_found=True),
@@ -263,6 +275,7 @@ async def update_sku(sku_id: int, payload: SkuUpdate, db: SessionDep) -> SkuRead
 
 @router.delete(
     "/skus/{sku_id}",
+    dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="刪除 SKU",
     responses=_responses(status.HTTP_204_NO_CONTENT, DELETED, not_found=True),

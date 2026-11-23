@@ -91,7 +91,7 @@ class InventoryServiceTests(unittest.IsolatedAsyncioTestCase):
             repository.add_adjustment = AsyncMock(side_effect=add_adjustment)
 
             result = await service.adjust_inventory(
-                self.db, None, sku.id, payload, adjusted_by_id=8
+                self.db, None, sku.id, payload, adjusted_by_admin_id=8
             )
 
         self.assertEqual(sku.stock, 14)
@@ -99,7 +99,7 @@ class InventoryServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.quantity_before, 10)
         self.assertEqual(result.quantity_after, 14)
         self.assertEqual(result.reason, "restock")
-        self.assertEqual(result.adjusted_by_id, 8)
+        self.assertEqual(result.adjusted_by_admin_id, 8)
         repository.get_sku_for_update.assert_awaited_once_with(sku.id)
         repository.add_adjustment.assert_awaited_once()
         self.assertEqual(order, ["commit", "invalidate"])
@@ -120,7 +120,7 @@ class InventoryServiceTests(unittest.IsolatedAsyncioTestCase):
                     None,
                     sku.id,
                     InventoryAdjustmentCreate(quantity_delta=-3, reason="sale"),
-                    adjusted_by_id=8,
+                    adjusted_by_admin_id=8,
                 )
 
         repository.add_adjustment.assert_not_awaited()
@@ -139,7 +139,7 @@ class InventoryServiceTests(unittest.IsolatedAsyncioTestCase):
                     None,
                     sku.id,
                     InventoryAdjustmentCreate(quantity_delta=1, reason="restock"),
-                    adjusted_by_id=8,
+                    adjusted_by_admin_id=8,
                 )
 
         self.db.commit.assert_not_awaited()
@@ -157,7 +157,7 @@ class InventoryServiceTests(unittest.IsolatedAsyncioTestCase):
                 None,
                 999,
                 InventoryAdjustmentCreate(quantity_delta=1, reason="restock"),
-                adjusted_by_id=8,
+                adjusted_by_admin_id=8,
             )
 
         self.assertIsNone(result)

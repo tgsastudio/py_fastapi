@@ -114,7 +114,7 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result, user)
 
     async def test_issue_tokens_persists_only_refresh_hash(self):
-        user = make_user(role="admin")
+        user = make_user()
         with patch("app.modules.auth.service.RefreshTokenRepository") as repository_cls:
             repository = repository_cls.return_value
             repository.add = AsyncMock()
@@ -137,13 +137,7 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["sub"], str(user.id))
         self.assertEqual(
             payload["scopes"],
-            [
-                "items:read",
-                "items:write",
-                "catalog:write",
-                "inventory:read",
-                "inventory:write",
-            ],
+            ["items:read"],
         )
         self.db.commit.assert_awaited_once()
 
@@ -295,13 +289,7 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
     def test_scopes_for_known_and_unknown_roles(self):
         self.assertEqual(
             service.scopes_for_role("admin"),
-            [
-                "items:read",
-                "items:write",
-                "catalog:write",
-                "inventory:read",
-                "inventory:write",
-            ],
+            [],
         )
         self.assertEqual(service.scopes_for_role("user"), ["items:read"])
         self.assertEqual(service.scopes_for_role("unknown"), [])

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, status
 
-from app.api.deps import CurrentUserDep, RedisDep, SessionDep, require_scopes
+from app.api.deps import CurrentAdminDep, RedisDep, SessionDep, require_admin_scopes
 from app.api.schemas import error_example, error_response
 from app.core.exceptions import NotFoundError
 from app.core.pagination import Page, PageParamsDep
@@ -11,9 +11,9 @@ from app.modules.inventory.schemas import (
     InventoryLevelRead,
 )
 
-router = APIRouter(prefix="/inventory", tags=["inventory"])
-READ_DEPENDENCIES = [Depends(require_scopes("inventory:read"))]
-WRITE_DEPENDENCIES = [Depends(require_scopes("inventory:write"))]
+router = APIRouter(prefix="/admin/inventory", tags=["admin-inventory"])
+READ_DEPENDENCIES = [Depends(require_admin_scopes("inventory:read"))]
+WRITE_DEPENDENCIES = [Depends(require_admin_scopes("inventory:write"))]
 NOT_FOUND_RESPONSE = error_response(
     "SKU 不存在。", example=error_example("not_found", "SKU not found")
 )
@@ -66,7 +66,7 @@ async def list_adjustments(
 async def adjust_inventory(
     sku_id: int,
     payload: InventoryAdjustmentCreate,
-    current_user: CurrentUserDep,
+    current_admin: CurrentAdminDep,
     db: SessionDep,
     redis: RedisDep,
 ) -> InventoryAdjustmentRead:
@@ -75,7 +75,7 @@ async def adjust_inventory(
         redis,
         sku_id,
         payload,
-        adjusted_by_id=int(current_user.subject),
+        adjusted_by_admin_id=int(current_admin.subject),
     )
     if adjustment is None:
         raise NotFoundError("SKU not found")

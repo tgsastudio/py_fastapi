@@ -1,6 +1,6 @@
 # py_fastapi
 
-FastAPI 電商後端範例（持續演進中）。提供 JWT 註冊/登入/refresh/登出/me 等認證流程，以及示範性 `items` CRUD 與 Redis 快取。專案採用模組化單體結構，強調分層、測試與自動化品質檢核。
+FastAPI 電商後端範例（持續演進中）。提供 JWT 認證、前台商品目錄讀取，以及 `/api/v1/admin/...` 後台商品目錄維護與庫存管理。專案採用模組化單體結構，強調分層、測試與自動化品質檢核。`items` CRUD 僅保留為程式範例，不掛載於正式 API。
 
 ---
 
@@ -34,7 +34,8 @@ API 文件：`http://127.0.0.1:8000/docs`
 專案採用**模組化單體**，主要區域說明如下（僅供瞭解，不列出每個檔案）：
 
 - `app/`：FastAPI 應用工廠、中間件、例外、路由聚合
-- `api/v1/`：各模組路由匯總（`auth`、`items`、`health`）
+- `api/v1/`：各模組路由匯總（前台 `auth`、`catalog`；後台 `admin/catalog`、`admin/inventory`）
+- 管理員帳號須先套用 Alembic migration，再透過 `python -m app.modules.admin.create_admin` 互動建立；不提供公開管理員註冊。
 - `core/`：設定、例外、安全、分頁工具
 - `modules/`：領域模組（`auth`、`users`、`items`），每個模組自帶 `router`、`schemas`、`models`、`repository`、`service`
 - `db/`：SQLAlchemy 引擎、Session、Redis 連線、Repository 與 UnitOfWork

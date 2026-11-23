@@ -44,4 +44,5 @@ class InventoryAdjustmentRead(BaseModel):
     quantity_after: int
     reason: str
     adjusted_by_id: int | None
+    adjusted_by_admin_id: int | None
     created_at: datetime

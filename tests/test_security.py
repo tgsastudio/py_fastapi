@@ -38,6 +38,19 @@ class SecurityTests(unittest.TestCase):
         with self.assertRaises(jwt.PyJWTError):
             security.decode_token(token, expected_type="refresh")
 
+    def test_admin_access_token_is_rejected_as_member_token(self):
+        token = security.create_access_token(
+            "admin-1",
+            scopes=["catalog:write"],
+            token_type=security.ADMIN_ACCESS_TOKEN_TYPE,
+        )
+
+        with self.assertRaises(jwt.PyJWTError):
+            security.decode_access_token(token)
+
+        payload = security.decode_admin_access_token(token)
+        self.assertEqual(payload["sub"], "admin-1")
+
     def test_token_without_type_claim_is_rejected(self):
         token = jwt.encode(
             {

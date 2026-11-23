@@ -25,13 +25,6 @@ logger = logging.getLogger(__name__)
 
 ROLE_SCOPES: dict[str, list[str]] = {
     "user": ["items:read"],
-    "admin": [
-        "items:read",
-        "items:write",
-        "catalog:write",
-        "inventory:read",
-        "inventory:write",
-    ],
 }
 
 

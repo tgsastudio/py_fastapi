@@ -33,6 +33,10 @@
   - service：寫入以 `UnitOfWork` 包住 `flush`，複合關聯（SKU ↔ 規格值）在同一交易內建立。
   - 更新關聯（如 PATCH SKU 的 `attribute_value_ids`）後須 `db.refresh(model, ["sku_attribute_values"])` 同步 ORM relationship 狀態。
 - **`models.py` vs `migrations/versions/`**：修改 ORM 模型後必須同步建立新 migration；ORM 不會自動修改 DB。
+- **快取**：採單一全域版本 key `catalog:version`（空版本視為 `0`），資料 key 為 `catalog:{name}:{version}`、TTL 60 秒。
+  - 已快取：分類樹（`categories`）、規格屬性列表（`attributes`）、商品列表（`products:{limit}:{offset}`）、商品詳情（`product:{id}`）。其餘讀取（屬性值、SKU）直接查 DB。
+  - 任何 catalog 寫入在 DB `commit` 成功後 `INCR catalog:version`，使所有 catalog 快取一次失效（商品詳情含 SKU、分類影響商品，採粗粒度以避免依賴遺漏）。
+  - service 的 `redis` 參數為選填（`Redis | None = None`）；未提供或 Redis 不可用時降級直查 DB，不快取「不存在」結果。
 
 ## 快取規則（`items` 示範實作）
 

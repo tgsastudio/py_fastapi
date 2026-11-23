@@ -7,6 +7,7 @@
 erDiagram
     users ||--o{ refresh_tokens : "has many"
     users ||--o{ inventory_adjustments : "adjusts stock"
+    admins ||--o{ inventory_adjustments : "adjusts stock"
     users {
         int id PK
         varchar email UK
@@ -15,6 +16,14 @@ erDiagram
         boolean is_active
         timestamptz created_at
         timestamptz updated_at
+    }
+    admins {
+        int id PK
+        varchar email UK
+        varchar hashed_password
+        boolean is_active
+        datetime created_at
+        datetime updated_at
     }
     refresh_tokens {
         int id PK
@@ -95,6 +104,7 @@ erDiagram
         int quantity_after
         varchar reason
         int adjusted_by_id FK
+        int adjusted_by_admin_id FK
         timestamptz created_at
     }
 ```

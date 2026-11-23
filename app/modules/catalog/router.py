@@ -2,7 +2,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.deps import RedisDep, SessionDep, require_scopes
+from app.api.deps import RedisDep, SessionDep, require_admin_scopes
 from app.core.exceptions import NotFoundError
 from app.core.pagination import Page, PageParamsDep
 from app.modules.catalog import service as catalog_service
@@ -25,8 +25,9 @@ from app.modules.catalog.schemas import (
 )
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
+admin_router = APIRouter(prefix="/admin/catalog", tags=["admin-catalog"])
 
-WRITE_DEPENDENCIES = [Depends(require_scopes("catalog:write"))]
+WRITE_DEPENDENCIES = [Depends(require_admin_scopes("catalog:write"))]
 
 CREATED = "已建立。"
 UPDATED = "已更新。"
@@ -65,7 +66,7 @@ async def list_categories(db: SessionDep, redis: RedisDep) -> list[CategoryTreeR
     return await catalog_service.list_categories(db, redis=redis)
 
 
-@router.post(
+@admin_router.post(
     "/categories",
     dependencies=WRITE_DEPENDENCIES,
     response_model=CategoryRead,
@@ -79,7 +80,7 @@ async def create_category(
     return await catalog_service.create_category(db, payload, redis=redis)
 
 
-@router.patch(
+@admin_router.patch(
     "/categories/{category_id}",
     dependencies=WRITE_DEPENDENCIES,
     response_model=CategoryRead,
@@ -97,7 +98,7 @@ async def update_category(
     return updated
 
 
-@router.delete(
+@admin_router.delete(
     "/categories/{category_id}",
     dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
@@ -123,7 +124,7 @@ async def list_attributes(db: SessionDep, redis: RedisDep) -> list[AttributeRead
     return await catalog_service.list_attributes(db, redis=redis)
 
 
-@router.post(
+@admin_router.post(
     "/attributes",
     dependencies=WRITE_DEPENDENCIES,
     response_model=AttributeRead,
@@ -149,7 +150,7 @@ async def list_attribute_values(
     return await catalog_service.list_attribute_values(db, attribute_id)
 
 
-@router.post(
+@admin_router.post(
     "/attributes/{attribute_id}/values",
     dependencies=WRITE_DEPENDENCIES,
     response_model=AttributeValueRead,
@@ -177,7 +178,7 @@ async def list_products(
     return await catalog_service.list_products(db, page, redis=redis)
 
 
-@router.post(
+@admin_router.post(
     "/products",
     dependencies=WRITE_DEPENDENCIES,
     response_model=ProductRead,
@@ -210,7 +211,7 @@ async def get_product(
     return product
 
 
-@router.patch(
+@admin_router.patch(
     "/products/{product_id}",
     dependencies=WRITE_DEPENDENCIES,
     response_model=ProductRead,
@@ -226,7 +227,7 @@ async def update_product(
     return updated
 
 
-@router.delete(
+@admin_router.delete(
     "/products/{product_id}",
     dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,
@@ -250,7 +251,7 @@ async def list_skus(product_id: int, db: SessionDep) -> list[SkuRead]:
     return await catalog_service.list_skus(db, product_id)
 
 
-@router.post(
+@admin_router.post(
     "/products/{product_id}/skus",
     dependencies=WRITE_DEPENDENCIES,
     response_model=SkuRead,
@@ -277,7 +278,7 @@ async def get_sku(sku_id: int, db: SessionDep) -> SkuRead:
     return sku
 
 
-@router.patch(
+@admin_router.patch(
     "/skus/{sku_id}",
     dependencies=WRITE_DEPENDENCIES,
     response_model=SkuRead,
@@ -293,7 +294,7 @@ async def update_sku(
     return updated
 
 
-@router.delete(
+@admin_router.delete(
     "/skus/{sku_id}",
     dependencies=WRITE_DEPENDENCIES,
     status_code=status.HTTP_204_NO_CONTENT,

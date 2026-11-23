@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 
 ACCESS_TOKEN_TYPE = "access"
+ADMIN_ACCESS_TOKEN_TYPE = "admin_access"
 
 _password_hash = PasswordHash.recommended()
 # A real hash is kept around so failed lookups take similar time to valid ones,
@@ -44,6 +45,7 @@ def create_access_token(
     *,
     scopes: list[str] | None = None,
     expires_minutes: int | None = None,
+    token_type: str = ACCESS_TOKEN_TYPE,
 ) -> str:
     issued_at = datetime.now(UTC)
     expire = issued_at + timedelta(
@@ -51,7 +53,7 @@ def create_access_token(
     )
     payload: dict[str, Any] = {
         "sub": subject,
-        "type": ACCESS_TOKEN_TYPE,
+        "type": token_type,
         "scopes": scopes or [],
         "iat": issued_at,
         "jti": uuid.uuid4().hex,
@@ -76,6 +78,10 @@ def decode_token(token: str, *, expected_type: str | None = None) -> dict[str, A
 
 def decode_access_token(token: str) -> dict[str, Any]:
     return decode_token(token, expected_type=ACCESS_TOKEN_TYPE)
+
+
+def decode_admin_access_token(token: str) -> dict[str, Any]:
+    return decode_token(token, expected_type=ADMIN_ACCESS_TOKEN_TYPE)
 
 
 def generate_refresh_token() -> str:

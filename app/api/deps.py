@@ -8,7 +8,11 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, UnauthorizedError
-from app.core.security import CurrentUser, decode_access_token
+from app.core.security import (
+    CurrentUser,
+    decode_access_token,
+    decode_admin_access_token,
+)
 from app.db.redis import get_redis
 from app.db.session import get_db
 
@@ -54,10 +58,40 @@ async def get_current_user(
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 
 
+async def get_current_admin(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> CurrentUser:
+    if credentials is None:
+        raise UnauthorizedError("Not authenticated")
+
+    try:
+        payload = decode_admin_access_token(credentials.credentials)
+    except PyJWTError as exc:
+        raise UnauthorizedError("Invalid or expired administrator token") from exc
+
+    subject = payload.get("sub")
+    if not subject:
+        raise UnauthorizedError("Invalid administrator token payload")
+
+    return CurrentUser(subject=str(subject), scopes=_extract_scopes(payload))
+
+
+CurrentAdminDep = Annotated[CurrentUser, Depends(get_current_admin)]
+
+
 def require_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]]:
     async def checker(user: CurrentUserDep) -> CurrentUser:
         if not set(required).issubset(user.scopes):
             raise ForbiddenError("Insufficient permissions")
         return user
+
+    return checker
+
+
+def require_admin_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]]:
+    async def checker(admin: CurrentAdminDep) -> CurrentUser:
+        if not set(required).issubset(admin.scopes):
+            raise ForbiddenError("Insufficient administrator permissions")
+        return admin
 
     return checker

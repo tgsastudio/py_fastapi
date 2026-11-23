@@ -34,6 +34,11 @@ class InventoryAdjustmentModel(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    adjusted_by_admin_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("admins.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

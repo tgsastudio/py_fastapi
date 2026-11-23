@@ -26,7 +26,6 @@ class RefreshTokenRepository(BaseRepository[RefreshTokenModel]):
             .where(
                 RefreshTokenModel.user_id == user_id,
                 RefreshTokenModel.revoked_at.is_(None),
-                RefreshTokenModel.expires_at > revoked_at,
             )
             .values(revoked_at=revoked_at)
             .execution_options(synchronize_session=False)

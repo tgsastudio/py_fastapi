@@ -25,7 +25,7 @@
 
 ## 模組內結構與命名
 
-每個領域模組放在 `app/modules/<domain>/`，固定五個檔案（`catalog`、`auth`、`items`、`users` 皆已具備，可作為參考）：
+每個領域模組放在 `app/modules/<domain>/`，固定五個檔案（`catalog`、`auth`、`items`、`users`、`inventory` 皆已具備，可作為參考）：
 ```text
 app/modules/<domain>/
   router.py      # HTTP endpoints

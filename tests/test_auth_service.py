@@ -136,7 +136,14 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         payload = decode_access_token(result.access_token)
         self.assertEqual(payload["sub"], str(user.id))
         self.assertEqual(
-            payload["scopes"], ["items:read", "items:write", "catalog:write"]
+            payload["scopes"],
+            [
+                "items:read",
+                "items:write",
+                "catalog:write",
+                "inventory:read",
+                "inventory:write",
+            ],
         )
         self.db.commit.assert_awaited_once()
 
@@ -288,7 +295,13 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
     def test_scopes_for_known_and_unknown_roles(self):
         self.assertEqual(
             service.scopes_for_role("admin"),
-            ["items:read", "items:write", "catalog:write"],
+            [
+                "items:read",
+                "items:write",
+                "catalog:write",
+                "inventory:read",
+                "inventory:write",
+            ],
         )
         self.assertEqual(service.scopes_for_role("user"), ["items:read"])
         self.assertEqual(service.scopes_for_role("unknown"), [])

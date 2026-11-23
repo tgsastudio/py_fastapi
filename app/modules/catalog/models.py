@@ -104,7 +104,7 @@ class AttributeModel(Base):
     __tablename__ = "attributes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
     label: Mapped[str] = mapped_column(String(100), nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
@@ -124,6 +124,8 @@ class AttributeModel(Base):
         back_populates="attribute",
         cascade="all, delete-orphan",
     )
+
+    __table_args__ = (Index("ix_attributes_name", "name", unique=True),)
 
 
 class AttributeValueModel(Base):
@@ -164,6 +166,7 @@ class AttributeValueModel(Base):
         UniqueConstraint(
             "attribute_id", "value", name="uq_attribute_values_attribute_value"
         ),
+        Index("ix_attribute_values_attribute_id", "attribute_id"),
     )
 
 
@@ -176,8 +179,8 @@ class SkuModel(Base):
         ForeignKey("products.id", ondelete="CASCADE"),
         nullable=False,
     )
-    sku_code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
-    barcode: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    sku_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    barcode: Mapped[str | None] = mapped_column(String(64), nullable=True)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     compare_at_price: Mapped[Decimal | None] = mapped_column(
         Numeric(10, 2), nullable=True
@@ -204,6 +207,12 @@ class SkuModel(Base):
         "SkuAttributeValueModel",
         back_populates="sku",
         cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        Index("ix_skus_product_id", "product_id"),
+        Index("ix_skus_sku_code", "sku_code", unique=True),
+        Index("ix_skus_barcode", "barcode", unique=True),
     )
 
 

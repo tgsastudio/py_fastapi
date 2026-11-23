@@ -34,12 +34,16 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
 async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, RequestValidationError):
         raise exc
+    # 剔除 input 欄位，避免回顯使用者輸入的敏感資料（如密碼明文）
+    details = [
+        {k: v for k, v in err.items() if k != "input"} for err in exc.errors()
+    ]
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content=_error_payload(
             "validation_error",
             "Request validation failed",
-            jsonable_encoder(exc.errors()),
+            jsonable_encoder(details),
         ),
     )
 

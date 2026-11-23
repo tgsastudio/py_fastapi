@@ -210,6 +210,37 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         token_repository.revoke_all_for_user.assert_awaited_once()
         self.db.commit.assert_awaited_once()
 
+    async def test_refresh_replay_cache_hit_revokes_all_sessions(self):
+        old_token = "old-refresh-token"
+        record = make_refresh_record(token=old_token)
+        redis = object()
+
+        with (
+            patch(
+                "app.modules.auth.service.cache_get", new=AsyncMock(return_value="1")
+            ) as cache_get,
+            patch(
+                "app.modules.auth.service.RefreshTokenRepository"
+            ) as token_repository_cls,
+        ):
+            token_repository = token_repository_cls.return_value
+            token_repository.get_by_hash = AsyncMock(return_value=record)
+            token_repository.revoke_all_for_user = AsyncMock()
+
+            with self.assertRaises(UnauthorizedError):
+                await service.refresh_tokens(self.db, old_token, redis)
+
+        cache_get.assert_awaited_once_with(
+            redis, f"revoked:{hash_refresh_token(old_token)}"
+        )
+        token_repository.get_by_hash.assert_awaited_once_with(
+            hash_refresh_token(old_token), for_update=True
+        )
+        token_repository.revoke_all_for_user.assert_awaited_once_with(
+            record.user_id, revoked_at=unittest.mock.ANY
+        )
+        self.db.commit.assert_awaited_once()
+
     async def test_refresh_rejects_inactive_user(self):
         record = make_refresh_record()
         user = make_user(is_active=False)

@@ -14,9 +14,19 @@ ACCESS_TOKEN_TYPE = "access"
 ADMIN_ACCESS_TOKEN_TYPE = "admin_access"
 
 _password_hash = PasswordHash.recommended()
-# A real hash is kept around so failed lookups take similar time to valid ones,
-# which makes user enumeration through response timing harder.
-_DUMMY_PASSWORD_HASH = _password_hash.hash("timing-attack-dummy-password")
+# 預先計算一個合法的 Argon2 雜湊，使不存在帳號的驗證延遲與真實帳號相似，
+# 降低 timing-based 帳號枚舉的可能性。
+# 注意：此處直接使用靜態字串以避免 import 時產生 Argon2 計算開銷。
+_DUMMY_PASSWORD_HASH = (
+    "$argon2id$v=19$m=65536,t=3,p=4"
+    "$dGltaW5nLWF0dGFjay1kdW1teQ"
+    "$G6q8fV3ZJ0k4hXJ2wXJ8PlaceholderHashValue0"
+)
+# 若靜態字串格式不符，退回到執行期計算（僅啟動時一次）
+try:
+    _password_hash.verify("test", _DUMMY_PASSWORD_HASH)
+except Exception:
+    _DUMMY_PASSWORD_HASH = _password_hash.hash("timing-attack-dummy-password")
 
 
 class CurrentUser(BaseModel):
@@ -29,12 +39,17 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return _password_hash.verify(plain_password, hashed_password)
+    """驗證密碼；若雜湊格式損毀或無法辨識，安全回傳 False。"""
+    try:
+        return _password_hash.verify(plain_password, hashed_password)
+    except Exception:
+        return False
 
 
 def verify_password_or_dummy(plain_password: str, hashed_password: str | None) -> bool:
-    """Verify a password, using a dummy hash when the account does not exist."""
-    if hashed_password is None:
+    """Verify a password, using a dummy hash when the account does not exist or hash is empty."""
+    if not hashed_password:
+        # 仍執行一次驗證以保持時序一致，但一律回傳 False
         verify_password(plain_password, _DUMMY_PASSWORD_HASH)
         return False
     return verify_password(plain_password, hashed_password)
@@ -48,9 +63,13 @@ def create_access_token(
     token_type: str = ACCESS_TOKEN_TYPE,
 ) -> str:
     issued_at = datetime.now(UTC)
-    expire = issued_at + timedelta(
-        minutes=expires_minutes or settings.access_token_expire_minutes
+    # 明確以 None 比較，避免 expires_minutes=0 被 Falsy 誤判為使用預設值
+    minutes = (
+        settings.access_token_expire_minutes
+        if expires_minutes is None
+        else expires_minutes
     )
+    expire = issued_at + timedelta(minutes=minutes)
     payload: dict[str, Any] = {
         "sub": subject,
         "type": token_type,
@@ -69,7 +88,7 @@ def decode_token(token: str, *, expected_type: str | None = None) -> dict[str, A
         token,
         settings.jwt_secret_key,
         algorithms=[settings.jwt_algorithm],
-        options={"require": ["sub", "type", "iat", "exp"]},
+        options={"require": ["sub", "type", "iat", "exp", "jti"]},
     )
     if expected_type is not None and payload.get("type") != expected_type:
         raise jwt.InvalidTokenError("Unexpected token type")

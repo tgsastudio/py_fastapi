@@ -1,9 +1,12 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-insecure-secret-change-me-please-override"
+# JWT secret 最短長度（依 RFC 7518，HS256 金鑰至少 32 bytes）
+_JWT_MIN_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -16,7 +19,7 @@ class Settings(BaseSettings):
     app_name: str = "FastAPI E-commerce API"
     app_env: str = "local"
     debug: bool = False
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     cors_origins: str = ""
 
     database_url: str = (
@@ -24,6 +27,12 @@ class Settings(BaseSettings):
     )
     migration_database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
+
+    # DB 連線池設定（可透過環境變數覆寫）
+    db_pool_size: int = Field(default=20, ge=1, le=200)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_recycle: int = Field(default=1800, ge=60)
+    db_pool_timeout: int = Field(default=30, ge=5)
 
     jwt_secret_key: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
@@ -47,11 +56,25 @@ class Settings(BaseSettings):
         return self.app_env.lower() in {"local", "dev", "development", "test"}
 
     @model_validator(mode="after")
-    def _reject_insecure_jwt_secret(self) -> "Settings":
-        if not self.is_local and self.jwt_secret_key == DEFAULT_JWT_SECRET:
-            raise ValueError(
-                "JWT_SECRET_KEY must be configured outside local environments"
-            )
+    def _validate_jwt_secret_key(self) -> "Settings":
+        key = self.jwt_secret_key.strip()
+        if not self.is_local:
+            if key == DEFAULT_JWT_SECRET or len(key) < _JWT_MIN_KEY_LENGTH:
+                raise ValueError(
+                    f"JWT_SECRET_KEY must be configured with at least "
+                    f"{_JWT_MIN_KEY_LENGTH} characters outside local environments"
+                )
+        elif not key:
+            raise ValueError("JWT_SECRET_KEY cannot be empty")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_cors_origins(self) -> "Settings":
+        for origin in self.cors_origin_list:
+            if origin == "*":
+                raise ValueError(
+                    "CORS wildcard '*' is prohibited when allow_credentials=True"
+                )
         return self
 
 

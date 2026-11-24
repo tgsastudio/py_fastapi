@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, Response, status
@@ -70,13 +71,15 @@ async def ready(
     checks: dict[str, str] = {"database": "ok", "redis": "ok"}
 
     try:
-        await db.execute(text("SELECT 1"))
+        async with asyncio.timeout(2.0):
+            await db.execute(text("SELECT 1"))
     except Exception:
         logger.exception("Readiness check failed for database")
         checks["database"] = "error"
 
     try:
-        await redis.ping()
+        async with asyncio.timeout(2.0):
+            await redis.ping()
     except Exception:
         logger.exception("Readiness check failed for redis")
         checks["redis"] = "error"

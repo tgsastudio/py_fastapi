@@ -161,7 +161,8 @@ class CatalogCategoryServiceTests(unittest.IsolatedAsyncioTestCase):
 
         # 確認查詢條件包含 is_active 過濾
         stmt = execute.call_args.args[0]
-        self.assertIn("is_active", str(stmt))
+        self.assertIsNotNone(stmt.whereclause)
+        self.assertIn("is_active", str(stmt.whereclause))
         self.assertEqual([r.name for r in rows], ["服飾"])
 
     async def test_list_attributes_uses_repository(self):

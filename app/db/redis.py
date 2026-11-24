@@ -7,8 +7,8 @@ from redis.exceptions import RedisError
 logger = logging.getLogger(__name__)
 
 
-def get_redis(request: Request) -> Redis:
-    return request.app.state.redis
+def get_redis(request: Request) -> Redis | None:
+    return getattr(request.app.state, "redis", None)
 
 
 async def cache_get(redis: Redis, key: str) -> str | None:
@@ -22,6 +22,8 @@ async def cache_get(redis: Redis, key: str) -> str | None:
 
 async def cache_setex(redis: Redis, key: str, value: str, ttl: int) -> None:
     """設值並指定過期秒數"""
+    if ttl <= 0:
+        return
     try:
         await redis.setex(key, ttl, value)
     except RedisError:

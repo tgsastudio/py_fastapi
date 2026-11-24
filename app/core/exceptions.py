@@ -14,11 +14,13 @@ class AppError(Exception):
         code: str | None = None,
         status_code: int | None = None,
         details: Any = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.message = message
         self.code = code or self.code
         self.status_code = status_code or self.status_code
         self.details = details
+        self.headers = headers
         super().__init__(message)
 
 

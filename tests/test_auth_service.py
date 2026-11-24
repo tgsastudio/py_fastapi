@@ -276,6 +276,29 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(record.revoked_at)
         self.db.commit.assert_awaited_once()
 
+    async def test_logout_with_redis_sets_revocation_cache(self):
+        record = make_refresh_record()
+        redis = AsyncMock()
+        with (
+            patch(
+                "app.modules.auth.service.RefreshTokenRepository"
+            ) as token_repository_cls,
+            patch(
+                "app.modules.auth.service.cache_setex", new=AsyncMock()
+            ) as mock_cache_setex,
+        ):
+            token_repository = token_repository_cls.return_value
+            token_repository.get_by_hash = AsyncMock(return_value=record)
+            token_repository.flush = AsyncMock()
+
+            await service.revoke_refresh_token(
+                self.db, "old-refresh-token", redis=redis
+            )
+
+        self.assertIsNotNone(record.revoked_at)
+        mock_cache_setex.assert_awaited_once()
+        self.db.commit.assert_awaited_once()
+
     async def test_logout_is_idempotent_for_unknown_token(self):
         with patch(
             "app.modules.auth.service.RefreshTokenRepository"

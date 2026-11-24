@@ -71,6 +71,20 @@ class AdminServiceTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
 
+    async def test_admin_login_rejects_wrong_password(self):
+        with patch("app.modules.admin.service.AdminRepository") as repository_cls:
+            repository_cls.return_value.get_by_email = AsyncMock(
+                return_value=make_admin()
+            )
+
+            with self.assertRaises(UnauthorizedError):
+                await service.authenticate_admin(
+                    self.db,
+                    AdminLoginRequest(
+                        email="admin@example.com", password="WrongPassword123!"
+                    ),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

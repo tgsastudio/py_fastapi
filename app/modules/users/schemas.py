@@ -38,6 +38,6 @@ class UserRead(BaseModel):
 
     id: int = Field(description="使用者識別碼。")
     email: EmailStr = Field(description="帳號 email。")
-    role: str = Field(description="用於衍生 token scopes 的角色（`user` 或 `admin`）。")
+    role: str = Field(description="用於衍生 token scopes 的會員角色。")
     is_active: bool = Field(description="停用後無法登入或刷新 token。")
     created_at: datetime = Field(description="帳號建立時間（UTC）。")

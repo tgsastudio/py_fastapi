@@ -105,6 +105,37 @@ class InventoryServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(order, ["commit", "invalidate"])
         bump_cache.assert_awaited_once_with(None)
 
+    async def test_adjust_inventory_deducts_stock_successfully(self):
+        sku = make_sku(stock=10)
+
+        async def add_adjustment(record: InventoryAdjustmentModel) -> None:
+            record.id = 6
+            record.created_at = datetime.now(UTC)
+
+        payload = InventoryAdjustmentCreate(quantity_delta=-4, reason="fulfilled")
+        with (
+            patch(
+                "app.modules.inventory.service.InventoryRepository"
+            ) as repository_cls,
+            patch(
+                "app.modules.inventory.service.bump_catalog_cache_version",
+                new=AsyncMock(),
+            ),
+        ):
+            repository = repository_cls.return_value
+            repository.get_sku_for_update = AsyncMock(return_value=sku)
+            repository.add_adjustment = AsyncMock(side_effect=add_adjustment)
+
+            result = await service.adjust_inventory(
+                self.db, None, sku.id, payload, adjusted_by_admin_id=8
+            )
+
+        self.assertEqual(sku.stock, 6)
+        self.assertEqual(result.quantity_delta, -4)
+        self.assertEqual(result.quantity_before, 10)
+        self.assertEqual(result.quantity_after, 6)
+        self.db.commit.assert_awaited()
+
     async def test_adjust_inventory_rejects_negative_result_without_commit(self):
         sku = make_sku(stock=2)
         with patch(

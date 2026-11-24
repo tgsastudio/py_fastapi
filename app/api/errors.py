@@ -6,6 +6,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.exceptions import AppError
 
@@ -19,15 +20,27 @@ def _error_payload(code: str, message: str, details: Any = None) -> dict[str, An
 async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, AppError):
         raise exc
-    headers = (
-        {"WWW-Authenticate": "Bearer"}
-        if exc.status_code == status.HTTP_401_UNAUTHORIZED
-        else None
-    )
+    headers = exc.headers
+    if headers is None and exc.status_code == status.HTTP_401_UNAUTHORIZED:
+        headers = {"WWW-Authenticate": "Bearer"}
     return JSONResponse(
         status_code=exc.status_code,
         content=_error_payload(exc.code, exc.message, jsonable_encoder(exc.details)),
         headers=headers,
+    )
+
+
+async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, StarletteHTTPException):
+        raise exc
+    code = {
+        status.HTTP_404_NOT_FOUND: "not_found",
+        status.HTTP_405_METHOD_NOT_ALLOWED: "method_not_allowed",
+    }.get(exc.status_code, "http_error")
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=_error_payload(code, str(exc.detail)),
+        headers=exc.headers,
     )
 
 
@@ -49,16 +62,24 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
 async def integrity_error_handler(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, IntegrityError):
         raise exc
-    logger.warning("Database integrity error: %s", exc)
-    # 分流：外鍵約束違規 → 409，唯一約束違規 → 400
-    # 簡單檢查訊號字串決定錯誤碼（生產環境建議使用更健壯的檢查）
-    exc_str = str(exc).lower()
-    if "unique" in exc_str or "duplicate" in exc_str:
-        code = "unique_violation"
-        status_code = status.HTTP_400_BAD_REQUEST
-    else:
+    orig = getattr(exc, "orig", None)
+    pgcode = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    logger.warning("Database integrity error with sqlstate=%s", pgcode)
+
+    if pgcode == "23505":
         code = "conflict"
         status_code = status.HTTP_409_CONFLICT
+    elif pgcode == "23503":
+        code = "foreign_key_violation"
+        status_code = status.HTTP_400_BAD_REQUEST
+    else:
+        exc_str = str(exc).lower()
+        if "unique" in exc_str or "duplicate" in exc_str:
+            code = "conflict"
+            status_code = status.HTTP_409_CONFLICT
+        else:
+            code = "conflict"
+            status_code = status.HTTP_409_CONFLICT
     return JSONResponse(
         status_code=status_code,
         content=_error_payload(code, "Database constraint violated"),
@@ -66,7 +87,14 @@ async def integrity_error_handler(request: Request, exc: Exception) -> JSONRespo
 
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.error("Unhandled exception", exc_info=exc)
+    request_id = getattr(request.state, "request_id", None)
+    logger.error(
+        "Unhandled exception method=%s path=%s request_id=%s",
+        request.method,
+        request.url.path,
+        request_id,
+        exc_info=exc,
+    )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=_error_payload("internal_error", "Internal server error"),
@@ -75,6 +103,7 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)

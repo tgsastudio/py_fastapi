@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,8 +22,9 @@ async def lifespan(app: FastAPI):
         await redis.ping()
         yield
     finally:
-        # types-redis stub 尚未包含 aclose
-        await redis.aclose()  # type: ignore[attr-defined]
+        with suppress(Exception):
+            # types-redis stub 尚未包含 aclose
+            await redis.aclose()  # type: ignore[attr-defined]
         await engine.dispose()
 
 
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=["X-Request-ID"],
         )
 
     register_exception_handlers(app)
@@ -59,7 +61,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
 
     @app.get("/", include_in_schema=False)
-    def root():
+    async def root():
         return {"message": "Hello FastAPI你好?"}
 
     return app

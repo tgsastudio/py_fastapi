@@ -112,6 +112,7 @@ class UsersServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.id, user.id)
         self.assertEqual(result.email, user.email)
+        self.assertNotIn("hashed_password", result.model_dump())
 
 
 if __name__ == "__main__":

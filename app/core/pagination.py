@@ -38,6 +38,6 @@ PageParamsDep = Annotated[PageParams, Depends(page_params)]
 
 class Page(BaseModel, Generic[T]):
     items: list[T] = Field(description="本頁的項目。")
-    total: int = Field(description="符合條件的項目總數。")
-    limit: int = Field(description="本回應使用的每頁項目數。")
-    offset: int = Field(description="本回應使用的位移數。")
+    total: int = Field(ge=0, description="符合條件的項目總數。")
+    limit: int = Field(ge=1, description="本回應使用的每頁項目數。")
+    offset: int = Field(ge=0, description="本回應使用的位移數。")

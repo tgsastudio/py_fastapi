@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 import uuid
 
@@ -7,6 +8,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 logger = logging.getLogger("app.access")
+_REQUEST_ID_REGEX = re.compile(r"^[a-zA-Z0-9_\-]{1,64}$")
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
@@ -15,9 +17,11 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
-        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
-        # X-Request-ID 長度限制：最多 64 個十六進字元
-        request_id = request_id[:64]
+        client_request_id = request.headers.get("X-Request-ID")
+        if client_request_id and _REQUEST_ID_REGEX.match(client_request_id):
+            request_id = client_request_id
+        else:
+            request_id = uuid.uuid4().hex
         request.state.request_id = request_id
         start = time.perf_counter()
 

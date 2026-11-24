@@ -51,11 +51,19 @@ class SecurityTests(unittest.TestCase):
         payload = security.decode_admin_access_token(token)
         self.assertEqual(payload["sub"], "admin-1")
 
+    def test_member_access_token_is_rejected_as_admin_token(self):
+        token = security.create_access_token("user-1", scopes=["items:read"])
+        with self.assertRaises(jwt.PyJWTError):
+            security.decode_admin_access_token(token)
+
     def test_token_without_type_claim_is_rejected(self):
+        now = datetime.now(UTC)
         token = jwt.encode(
             {
                 "sub": "user-1",
-                "exp": datetime.now(UTC) + timedelta(minutes=5),
+                "iat": now,
+                "jti": "some-jti-token",
+                "exp": now + timedelta(minutes=5),
             },
             security.settings.jwt_secret_key,
             algorithm=security.settings.jwt_algorithm,

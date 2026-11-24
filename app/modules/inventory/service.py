@@ -56,8 +56,10 @@ async def adjust_inventory(
     quantity_before = sku.stock
     quantity_after = quantity_before + payload.quantity_delta
     if quantity_after < 0:
+        await db.rollback()
         raise BadRequestError("Inventory cannot be negative")
     if quantity_after > MAX_STOCK:
+        await db.rollback()
         raise BadRequestError("Inventory exceeds the supported maximum")
 
     adjustment = InventoryAdjustmentModel(
@@ -72,5 +74,6 @@ async def adjust_inventory(
         sku.stock = quantity_after
         await repository.add_adjustment(adjustment)
 
+    await db.refresh(adjustment)
     await bump_catalog_cache_version(redis)
     return InventoryAdjustmentRead.model_validate(adjustment)

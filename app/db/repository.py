@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Any, Generic, TypeVar
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Base
@@ -21,12 +21,11 @@ class BaseRepository(Generic[ModelT]):
         return await self.session.get(self.model, entity_id)
 
     async def list(self, *, offset: int = 0, limit: int = 100) -> Sequence[ModelT]:
-        statement = (
-            select(self.model)
-            .order_by(self.model.id)  # type: ignore[attr-defined]
-            .offset(offset)
-            .limit(limit)
-        )
+        stmt = select(self.model)
+        pk_cols = inspect(self.model).primary_key
+        if pk_cols:
+            stmt = stmt.order_by(*pk_cols)
+        statement = stmt.offset(offset).limit(limit)
         result = await self.session.execute(statement)
         return result.scalars().all()
 

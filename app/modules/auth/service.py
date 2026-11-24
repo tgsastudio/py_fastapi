@@ -94,8 +94,8 @@ async def refresh_tokens(
             repository = RefreshTokenRepository(db)
             record = await repository.get_by_hash(token_hash, for_update=True)
             if record is not None:
-                await repository.revoke_all_for_user(record.user_id, revoked_at=now)
-                await db.commit()
+                async with UnitOfWork(db):
+                    await repository.revoke_all_for_user(record.user_id, revoked_at=now)
                 logger.warning(
                     "Revoked refresh token replayed (via cache); "
                     "all sessions revoked user_id=%s",
@@ -111,8 +111,8 @@ async def refresh_tokens(
     if record.revoked_at is not None:
         # A revoked token is being replayed. Treat it as a possible theft and
         # invalidate every active session for the user before rejecting it.
-        await repository.revoke_all_for_user(record.user_id, revoked_at=now)
-        await db.commit()
+        async with UnitOfWork(db):
+            await repository.revoke_all_for_user(record.user_id, revoked_at=now)
         logger.warning(
             "Revoked refresh token replayed; all sessions revoked user_id=%s",
             record.user_id,
@@ -133,7 +133,8 @@ async def refresh_tokens(
         await repository.add(new_record)
     # ── 將舊 refresh token hash 寫入快取，TTL 為剩餘過期時間
     if redis is not None:
-        old_ttl = int((record.expires_at - now).total_seconds()) or 300
+        remaining_seconds = int((_as_utc(record.expires_at) - now).total_seconds())
+        old_ttl = max(remaining_seconds, 0) or 300
         await cache_setex(redis, f"revoked:{token_hash}", "1", ttl=old_ttl)
 
     return _build_token_pair(user, new_refresh_token)
@@ -142,20 +143,19 @@ async def refresh_tokens(
 async def revoke_refresh_token(
     db: AsyncSession, refresh_token: str, redis: Redis | None = None
 ) -> None:
+    now = datetime.now(UTC)
     repository = RefreshTokenRepository(db)
     token_hash = hash_refresh_token(refresh_token)
-    record = await repository.get_by_hash(token_hash)
+    record = await repository.get_by_hash(token_hash, for_update=True)
     if record is None or record.revoked_at is not None:
         return
     async with UnitOfWork(db):
-        record.revoked_at = datetime.now(UTC)
+        record.revoked_at = now
         await repository.flush()
     # 同步寫入撤銷快取，TTL 為剩餘過期時間
     if redis is not None:
         # Check if token is already expired
-        if record.expires_at <= datetime.now(UTC):
+        if _as_utc(record.expires_at) <= now:
             return
-        ttl = (
-            max(0, int((record.expires_at - datetime.now(UTC)).total_seconds())) or 300
-        )
+        ttl = max(0, int((_as_utc(record.expires_at) - now).total_seconds())) or 300
         await cache_setex(redis, f"revoked:{token_hash}", "1", ttl=ttl)

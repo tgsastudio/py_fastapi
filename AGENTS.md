@@ -66,6 +66,7 @@ service.py     # 業務邏輯、快取、交易邊界
 修改下列領域前，**必讀對應文件**：
 - `docs/architecture.md` — 分層職責、橫切層（errors.py、middleware、deps.py）、生命週期、分頁、健康檢查
 - `docs/development-standards.md` — auth（rotation、replay 偵測、登出 TTL）、快取規則與 Redis 降級、變更檢查清單、新模組模板
+- `docs/erd.md` — 修改 ORM model、資料表、欄位或關聯（含 migration）前，先核對 ERD；完成後同步更新 ERD
 
 ## 變更時的檢查清單（精簡）
 - model/schema → 同步 migration、service、route、測試、API 文件

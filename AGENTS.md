@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本檔案為 OpenCode 在此專案中協作開發的指引，內容聚焦於命令、架構慣例與協作規則。**細節規範見 `docs/`**，OpenCode 會將 `docs/` 一同載入 context。
+本檔案為 OpenCode 在此專案中協作開發的指引，內容聚焦於命令、架構慣例與協作規則。**細節規範見 `docs/`**。讀取本檔時，必須同步讀取 `docs/commit-message-style.md`；修改其他領域時，再依下方清單讀取對應文件。
 
 ## 專案定位
 - **類型**：電商相關後端 API 專案（持續演進中）。
@@ -18,13 +18,16 @@
 ## Git 提交慣例
 - Conventional Commits：`<type>: <簡短摘要>`，摘要祈使句、簡潔。
 - type：`feat` `fix` `refactor` `perf` `test` `docs` `style` `build` `chore` `ci`
+- **摘要與內文使用繁體中文**；動詞與形容詞用繁體中文，程式碼識別字與技術名詞保留英文（如 `migration`、`ORM`、`endpoint`）。
+- 建立或 amend commit 前，必須先讀 `docs/commit-message-style.md`，並確認標題符合該文件的語言與精簡規則。
 - 內容較多時，摘要後空一行，用 `-` 列重點（可多個 `-m`）。
+- 單一重點只寫標題，不加重複內文；多項重點才用 `-` 條列。
 - 範例：
   ```
-  feat: establish API v1 foundation
+  feat: 建立 API v1 基礎架構
 
-  - Add /api/v1 routing and create_app factory
-  - Add unified error format and health checks
+  - 新增 /api/v1 路由與 create_app factory
+  - 統一錯誤格式並新增健康檢查
   ```
 
 ## 技術棧

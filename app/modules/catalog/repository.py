@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.db.repository import BaseRepository
@@ -30,6 +30,28 @@ class CategoryRepository(BaseRepository[CategoryModel]):
 class ProductRepository(BaseRepository[ProductModel]):
     model = ProductModel
 
+    async def list_active(
+        self, *, offset: int = 0, limit: int = 100
+    ) -> Sequence[ProductModel]:
+        statement = (
+            select(ProductModel)
+            .where(ProductModel.is_active.is_(True))
+            .order_by(ProductModel.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self.session.execute(statement)
+        return result.scalars().all()
+
+    async def count_active(self) -> int:
+        statement = (
+            select(func.count())
+            .select_from(ProductModel)
+            .where(ProductModel.is_active.is_(True))
+        )
+        result = await self.session.execute(statement)
+        return int(result.scalar_one())
+
     async def get_detail(self, product_id: int) -> ProductModel | None:
         statement = (
             select(ProductModel)
@@ -46,6 +68,25 @@ class ProductRepository(BaseRepository[ProductModel]):
         result = await self.session.execute(statement)
         return result.scalars().unique().one_or_none()
 
+    async def get_active_detail(self, product_id: int) -> ProductModel | None:
+        statement = (
+            select(ProductModel)
+            .options(
+                selectinload(ProductModel.skus).selectinload(
+                    SkuModel.sku_attribute_values
+                ),
+                selectinload(ProductModel.skus)
+                .selectinload(SkuModel.sku_attribute_values)
+                .selectinload(SkuAttributeValueModel.attribute_value),
+            )
+            .where(
+                ProductModel.id == product_id,
+                ProductModel.is_active.is_(True),
+            )
+        )
+        result = await self.session.execute(statement)
+        return result.scalars().unique().one_or_none()
+
 
 class AttributeRepository(BaseRepository[AttributeModel]):
     model = AttributeModel
@@ -55,11 +96,32 @@ class AttributeRepository(BaseRepository[AttributeModel]):
         result = await self.session.execute(statement)
         return result.scalars().all()
 
+    async def list_active(self) -> Sequence[AttributeModel]:
+        statement = (
+            select(AttributeModel)
+            .where(AttributeModel.is_active.is_(True))
+            .order_by(AttributeModel.id)
+        )
+        result = await self.session.execute(statement)
+        return result.scalars().all()
+
     async def get_with_values(self, attribute_id: int) -> AttributeModel | None:
         statement = (
             select(AttributeModel)
             .options(selectinload(AttributeModel.values))
             .where(AttributeModel.id == attribute_id)
+        )
+        result = await self.session.execute(statement)
+        return result.scalars().unique().one_or_none()
+
+    async def get_active_with_values(self, attribute_id: int) -> AttributeModel | None:
+        statement = (
+            select(AttributeModel)
+            .options(selectinload(AttributeModel.values))
+            .where(
+                AttributeModel.id == attribute_id,
+                AttributeModel.is_active.is_(True),
+            )
         )
         result = await self.session.execute(statement)
         return result.scalars().unique().one_or_none()
@@ -88,6 +150,24 @@ class SkuRepository(BaseRepository[SkuModel]):
                 )
             )
             .where(SkuModel.id == sku_id)
+        )
+        result = await self.session.execute(statement)
+        return result.scalars().unique().one_or_none()
+
+    async def get_active_detail(self, sku_id: int) -> SkuModel | None:
+        statement = (
+            select(SkuModel)
+            .join(ProductModel, SkuModel.product_id == ProductModel.id)
+            .options(
+                selectinload(SkuModel.sku_attribute_values).selectinload(
+                    SkuAttributeValueModel.attribute_value
+                )
+            )
+            .where(
+                SkuModel.id == sku_id,
+                SkuModel.is_active.is_(True),
+                ProductModel.is_active.is_(True),
+            )
         )
         result = await self.session.execute(statement)
         return result.scalars().unique().one_or_none()

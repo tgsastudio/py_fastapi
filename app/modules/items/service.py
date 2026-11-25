@@ -20,7 +20,9 @@ ITEM_VERSION_KEY = "items:{item_id}:version"
 CACHE_TTL_SECONDS = 60
 
 
-async def cache_version(redis: Redis, key: str) -> int | None:
+async def cache_version(redis: Redis | None, key: str) -> int | None:
+    if redis is None:
+        return None
     try:
         version = await redis.get(key)
     except RedisError:
@@ -29,14 +31,18 @@ async def cache_version(redis: Redis, key: str) -> int | None:
     return int(version or 0)
 
 
-async def bump_cache_version(redis: Redis, key: str) -> None:
+async def bump_cache_version(redis: Redis | None, key: str) -> None:
+    if redis is None:
+        return
     try:
         await redis.incr(key)
     except RedisError:
         logger.warning("Redis unavailable while invalidating cache", exc_info=True)
 
 
-async def create_item(db: AsyncSession, redis: Redis, item: ItemCreate) -> ItemRead:
+async def create_item(
+    db: AsyncSession, redis: Redis | None, item: ItemCreate
+) -> ItemRead:
     repository = ItemRepository(db)
     db_item = ItemModel(**item.model_dump())
     async with UnitOfWork(db):
@@ -47,7 +53,7 @@ async def create_item(db: AsyncSession, redis: Redis, item: ItemCreate) -> ItemR
 
 
 async def list_items(
-    db: AsyncSession, redis: Redis, page: PageParams
+    db: AsyncSession, redis: Redis | None, page: PageParams
 ) -> Page[ItemRead]:
     version = await cache_version(redis, LIST_VERSION_KEY)
     cache_key = (
@@ -55,7 +61,7 @@ async def list_items(
         if version is not None
         else None
     )
-    if cache_key is not None:
+    if redis is not None and cache_key is not None:
         try:
             cached = await redis.get(cache_key)
         except RedisError:
@@ -75,7 +81,7 @@ async def list_items(
         limit=page.limit,
         offset=page.offset,
     )
-    if cache_key is not None:
+    if redis is not None and cache_key is not None:
         try:
             await redis.set(
                 cache_key,
@@ -89,11 +95,13 @@ async def list_items(
     return result
 
 
-async def get_item(db: AsyncSession, redis: Redis, item_id: int) -> ItemRead | None:
+async def get_item(
+    db: AsyncSession, redis: Redis | None, item_id: int
+) -> ItemRead | None:
     version = await cache_version(redis, ITEM_VERSION_KEY.format(item_id=item_id))
     item_cache_key = ITEM_CACHE_KEY.format(item_id=item_id)
     cache_key = f"{item_cache_key}:{version}" if version is not None else None
-    if cache_key is not None:
+    if redis is not None and cache_key is not None:
         try:
             cached = await redis.get(cache_key)
         except RedisError:
@@ -108,7 +116,7 @@ async def get_item(db: AsyncSession, redis: Redis, item_id: int) -> ItemRead | N
         return None
 
     item = ItemRead.model_validate(db_item)
-    if cache_key is not None:
+    if redis is not None and cache_key is not None:
         try:
             await redis.set(cache_key, item.model_dump_json(), ex=CACHE_TTL_SECONDS)
         except RedisError:
@@ -118,7 +126,7 @@ async def get_item(db: AsyncSession, redis: Redis, item_id: int) -> ItemRead | N
 
 async def update_item(
     db: AsyncSession,
-    redis: Redis,
+    redis: Redis | None,
     item_id: int,
     item: ItemCreate,
 ) -> ItemRead | None:
@@ -137,7 +145,7 @@ async def update_item(
     return ItemRead.model_validate(db_item)
 
 
-async def delete_item(db: AsyncSession, redis: Redis, item_id: int) -> bool:
+async def delete_item(db: AsyncSession, redis: Redis | None, item_id: int) -> bool:
     repository = ItemRepository(db)
     db_item = await repository.get(item_id)
     if db_item is None:

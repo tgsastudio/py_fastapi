@@ -1,16 +1,27 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 
-from app.api.deps import CurrentUserDep, SessionDep
+from app.api.deps import CurrentUserDep, SessionDep, rate_limit
 from app.api.schemas import (
     error_example,
     error_response,
     validation_error_example,
 )
+from app.core.config import settings
 from app.modules.users import service as user_service
 from app.modules.users.schemas import UserCreate, UserRead
 
 # 對外路徑與 OpenAPI tag 維持在 /auth，使用者相關端點僅是實作位置移到 users 模組。
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+REGISTER_RATE_LIMIT = [
+    Depends(
+        rate_limit(
+            "auth_register",
+            max_requests=settings.auth_rate_limit_requests,
+            window_seconds=settings.auth_rate_limit_window_seconds,
+        )
+    )
+]
 
 VALIDATION_RESPONSE = error_response(
     "請求內容驗證失敗。",
@@ -26,6 +37,7 @@ VALIDATION_RESPONSE = error_response(
 
 @router.post(
     "/register",
+    dependencies=REGISTER_RATE_LIMIT,
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
     summary="註冊新使用者",
@@ -44,6 +56,12 @@ VALIDATION_RESPONSE = error_response(
             example=error_example("conflict", "Email is already registered"),
         ),
         422: VALIDATION_RESPONSE,
+        429: error_response(
+            "請求過於頻繁，請稍後再試。",
+            example=error_example(
+                "too_many_requests", "Too many requests. Please try again later."
+            ),
+        ),
     },
 )
 async def register(payload: UserCreate, db: SessionDep) -> UserRead:

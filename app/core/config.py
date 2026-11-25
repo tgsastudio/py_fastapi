@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = Field(default=7, ge=1, le=365)
     password_min_length: int = Field(default=8, ge=8, le=128)
 
+    # 認證端點速率限制與失敗鎖定設定
+    auth_rate_limit_requests: int = Field(default=20, ge=1, le=1000)
+    admin_auth_rate_limit_requests: int = Field(default=10, ge=1, le=1000)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    auth_login_max_failures: int = Field(default=10, ge=1, le=100)
+    admin_login_max_failures: int = Field(default=5, ge=1, le=100)
+    auth_login_lockout_seconds: int = Field(default=900, ge=60, le=86400)
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [

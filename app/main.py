@@ -16,7 +16,7 @@ from app.db.session import engine
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    redis = Redis.from_url(settings.redis_url.get_secret_value(), decode_responses=True)
     app.state.redis = redis
     try:
         await redis.ping()
@@ -31,12 +31,19 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     configure_logging()
 
+    docs_url = "/docs" if settings.is_local else None
+    redoc_url = "/redoc" if settings.is_local else None
+    openapi_url = "/openapi.json" if settings.is_local else None
+
     app = FastAPI(
         title=settings.app_name,
         summary="E-commerce backend API",
         description=API_DESCRIPTION,
         version="0.1.0",
         openapi_tags=OPENAPI_TAGS,
+        docs_url=docs_url,
+        redoc_url=redoc_url,
+        openapi_url=openapi_url,
         lifespan=lifespan,
         swagger_ui_parameters={
             "persistAuthorization": True,

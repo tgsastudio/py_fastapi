@@ -79,14 +79,16 @@ def create_access_token(
         "exp": expire,
     }
     return jwt.encode(
-        payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm
+        payload,
+        settings.jwt_secret_key.get_secret_value(),
+        algorithm=settings.jwt_algorithm,
     )
 
 
 def decode_token(token: str, *, expected_type: str | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = jwt.decode(
         token,
-        settings.jwt_secret_key,
+        settings.jwt_secret_key.get_secret_value(),
         algorithms=[settings.jwt_algorithm],
         options={"require": ["sub", "type", "iat", "exp", "jti"]},
     )

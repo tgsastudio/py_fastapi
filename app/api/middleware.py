@@ -40,6 +40,12 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 
         duration_ms = (time.perf_counter() - start) * 1000
         response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if request.url.path.startswith(("/api/v1/auth/", "/api/v1/admin/auth/")):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
         logger.info(
             "request method=%s path=%s status=%s duration_ms=%.2f request_id=%s",
             request.method,

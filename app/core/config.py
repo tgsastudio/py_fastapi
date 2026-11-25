@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-insecure-secret-change-me-please-override"
@@ -22,11 +22,13 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     cors_origins: str = ""
 
-    database_url: str = (
-        "postgresql+asyncpg://py_fastapi_app:py_fastapi_app@localhost:5432/py_fastapi"
+    database_url: SecretStr = Field(
+        default=SecretStr(
+            "postgresql+asyncpg://py_fastapi_app:py_fastapi_app@localhost:5432/py_fastapi"
+        )
     )
-    migration_database_url: str | None = None
-    redis_url: str = "redis://localhost:6379/0"
+    migration_database_url: SecretStr | None = None
+    redis_url: SecretStr = Field(default=SecretStr("redis://localhost:6379/0"))
 
     # DB 連線池設定（可透過環境變數覆寫）
     db_pool_size: int = Field(default=20, ge=1, le=200)
@@ -34,8 +36,8 @@ class Settings(BaseSettings):
     db_pool_recycle: int = Field(default=1800, ge=60)
     db_pool_timeout: int = Field(default=30, ge=5)
 
-    jwt_secret_key: str = DEFAULT_JWT_SECRET
-    jwt_algorithm: str = "HS256"
+    jwt_secret_key: SecretStr = Field(default=SecretStr(DEFAULT_JWT_SECRET))
+    jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
     refresh_token_expire_days: int = Field(default=7, ge=1, le=365)
     password_min_length: int = Field(default=8, ge=8, le=128)
@@ -57,7 +59,8 @@ class Settings(BaseSettings):
     @property
     def alembic_database_url(self) -> str:
         """Use a dedicated migration account instead of the app account."""
-        return self.migration_database_url or self.database_url
+        target = self.migration_database_url or self.database_url
+        return target.get_secret_value()
 
     @property
     def is_local(self) -> bool:
@@ -65,7 +68,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_jwt_secret_key(self) -> "Settings":
-        key = self.jwt_secret_key.strip()
+        key = self.jwt_secret_key.get_secret_value().strip()
         if not self.is_local:
             if key == DEFAULT_JWT_SECRET or len(key) < _JWT_MIN_KEY_LENGTH:
                 raise ValueError(

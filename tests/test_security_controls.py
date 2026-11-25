@@ -3,11 +3,13 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
+from app.core.config import Settings
 from app.core.exceptions import (
     ForbiddenError,
     TooManyRequestsError,
@@ -24,11 +26,13 @@ from app.core.security import (
     create_access_token,
     hash_password,
 )
+from app.main import create_app
 from app.modules.admin import service as admin_service
 from app.modules.admin.models import AdminModel
 from app.modules.admin.schemas import AdminLoginRequest
 from app.modules.auth import service as auth_service
 from app.modules.auth.schemas import LoginRequest
+from app.modules.catalog.schemas import ProductCreate, SkuCreate
 
 
 def _make_admin(*, admin_id: int = 17, is_active: bool = True) -> AdminModel:
@@ -187,6 +191,42 @@ class RateLimitAndLockoutTests(unittest.IsolatedAsyncioTestCase):
             max_failures=5,
             lockout_seconds=900,
         )
+
+
+class ConfigAndInputHardeningTests(unittest.TestCase):
+    def test_settings_rejects_disallowed_jwt_algorithm(self) -> None:
+        with self.assertRaises(ValidationError):
+            Settings(jwt_algorithm="none")  # type: ignore[arg-type]
+
+    def test_settings_masks_secrets_in_repr(self) -> None:
+        secret = "super-secret-production-key-at-least-32-chars"
+        cfg = Settings(
+            app_env="production",
+            jwt_secret_key=secret,  # type: ignore[arg-type]
+        )
+        self.assertNotIn(secret, repr(cfg))
+        self.assertEqual(cfg.jwt_secret_key.get_secret_value(), secret)
+
+    def test_create_app_hides_openapi_outside_local(self) -> None:
+        prod_settings = Settings(
+            app_env="production",
+            jwt_secret_key="a" * 32,  # type: ignore[arg-type]
+        )
+        with patch("app.main.settings", prod_settings):
+            prod_app = create_app()
+        self.assertIsNone(prod_app.docs_url)
+        self.assertIsNone(prod_app.redoc_url)
+        self.assertIsNone(prod_app.openapi_url)
+
+    def test_catalog_schemas_enforce_length_bounds(self) -> None:
+        with self.assertRaises(ValidationError):
+            ProductCreate(name="T-shirt", description="x" * 2049)
+        with self.assertRaises(ValidationError):
+            SkuCreate(
+                sku_code="SKU-1",
+                price=10,  # type: ignore[arg-type]
+                attribute_value_ids=list(range(1, 52)),
+            )
 
 
 if __name__ == "__main__":

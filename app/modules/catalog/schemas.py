@@ -3,17 +3,19 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+_PG_INT_MAX = 2_147_483_647
+
 
 # ── 分類 ──────────────────────────────────────────────
 class CategoryCreate(BaseModel):
     name: str = Field(min_length=1, max_length=150)
-    parent_id: int | None = None
+    parent_id: int | None = Field(default=None, ge=1, le=_PG_INT_MAX)
     is_active: bool = True
 
 
 class CategoryUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=150)
-    parent_id: int | None = None
+    parent_id: int | None = Field(default=None, ge=1, le=_PG_INT_MAX)
     is_active: bool | None = None
 
 
@@ -69,17 +71,17 @@ class AttributeValueRead(BaseModel):
 # ── 產品 ───────────────────────────────────────────────
 class ProductCreate(BaseModel):
     name: str = Field(min_length=1, max_length=320)
-    description: str = ""
-    brand: str | None = None
-    category_id: int | None = None
+    description: str = Field(default="", max_length=2048)
+    brand: str | None = Field(default=None, max_length=150)
+    category_id: int | None = Field(default=None, ge=1, le=_PG_INT_MAX)
     is_active: bool = True
 
 
 class ProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=320)
-    description: str | None = None
-    brand: str | None = None
-    category_id: int | None = None
+    description: str | None = Field(default=None, max_length=2048)
+    brand: str | None = Field(default=None, max_length=150)
+    category_id: int | None = Field(default=None, ge=1, le=_PG_INT_MAX)
     is_active: bool | None = None
 
 
@@ -105,22 +107,22 @@ class SkuCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sku_code: str = Field(min_length=1, max_length=64)
-    barcode: str | None = None
+    barcode: str | None = Field(default=None, max_length=64)
     price: Decimal = Field(ge=0)
     compare_at_price: Decimal | None = Field(default=None, ge=0)
     is_active: bool = True
-    attribute_value_ids: list[int] = Field(default_factory=list)
+    attribute_value_ids: list[int] = Field(default_factory=list, max_length=50)
 
 
 class SkuUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sku_code: str | None = Field(default=None, min_length=1, max_length=64)
-    barcode: str | None = None
+    barcode: str | None = Field(default=None, max_length=64)
     price: Decimal | None = Field(default=None, ge=0)
     compare_at_price: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
-    attribute_value_ids: list[int] | None = None
+    attribute_value_ids: list[int] | None = Field(default=None, max_length=50)
 
 
 class SkuRead(BaseModel):

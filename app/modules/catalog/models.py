@@ -61,6 +61,8 @@ class CategoryModel(Base):
 
 
 class ProductModel(Base):
+    """商品主檔（價格與庫存皆維護於下層 SKU，不直接存於商品層）。"""
+
     __tablename__ = "products"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -171,6 +173,8 @@ class AttributeValueModel(Base):
 
 
 class SkuModel(Base):
+    """SKU 最小銷售與庫存管理單位，隸屬於單一商品並透過關聯表綁定規格值。"""
+
     __tablename__ = "skus"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

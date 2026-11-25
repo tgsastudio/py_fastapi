@@ -71,6 +71,7 @@ async def authenticate_user(
     *,
     client_ip: str = "unknown",
 ) -> UserModel:
+    """驗證會員帳密：先檢查失敗鎖定以防 Argon2 DoS，再進行防時序攻擊的密碼比對。"""
     email = normalize_email(payload.email)
     await check_login_lockout(
         redis,
@@ -102,6 +103,7 @@ async def authenticate_user(
 
 
 async def issue_tokens(db: AsyncSession, user: UserModel) -> TokenPair:
+    """登入成功後簽發新的 access/refresh token 組合，並將 refresh token 雜湊寫入 DB。"""
     now = datetime.now(UTC)
     refresh_token, record = _new_refresh_record(user.id, now)
     async with UnitOfWork(db):
@@ -112,6 +114,7 @@ async def issue_tokens(db: AsyncSession, user: UserModel) -> TokenPair:
 async def refresh_tokens(
     db: AsyncSession, refresh_token: str, redis: Redis | None = None
 ) -> TokenPair:
+    """執行 Refresh Token Rotation：撤銷舊權杖並換發新權杖；若偵測到已撤銷權杖重放則清空該會員全部 session。"""
     now = datetime.now(UTC)
     token_hash = hash_refresh_token(refresh_token)
 
@@ -139,8 +142,7 @@ async def refresh_tokens(
         raise UnauthorizedError("Invalid refresh token")
 
     if record.revoked_at is not None:
-        # A revoked token is being replayed. Treat it as a possible theft and
-        # invalidate every active session for the user before rejecting it.
+        # 偵測到已撤銷的 refresh token 遭重放（疑似權杖外洩），撤銷該使用者全部有效 session 後拒絕請求
         async with UnitOfWork(db):
             await repository.revoke_all_for_user(record.user_id, revoked_at=now)
         logger.warning(

@@ -53,6 +53,7 @@ class ProductRepository(BaseRepository[ProductModel]):
         return int(result.scalar_one())
 
     async def get_detail(self, product_id: int) -> ProductModel | None:
+        """預先載入商品與其 SKU／規格值（使用 selectinload 避免非同步環境 N+1 與 lazy-load 錯誤）。"""
         statement = (
             select(ProductModel)
             .options(
@@ -69,6 +70,7 @@ class ProductRepository(BaseRepository[ProductModel]):
         return result.scalars().unique().one_or_none()
 
     async def get_active_detail(self, product_id: int) -> ProductModel | None:
+        """前台公開查詢專用：僅回傳上架中（is_active=True）的商品詳情與關聯資料。"""
         statement = (
             select(ProductModel)
             .options(
@@ -155,6 +157,7 @@ class SkuRepository(BaseRepository[SkuModel]):
         return result.scalars().unique().one_or_none()
 
     async def get_active_detail(self, sku_id: int) -> SkuModel | None:
+        """前台公開查詢專用：SKU 與其所屬商品必須同時為上架狀態，防止下架商品透過 SKU 外洩。"""
         statement = (
             select(SkuModel)
             .join(ProductModel, SkuModel.product_id == ProductModel.id)

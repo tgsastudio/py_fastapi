@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class UnitOfWork:
-    """Transaction boundary around one or more repository operations."""
+    """交易邊界管理器：包裹多個 Repository 操作，正常離開時 commit、發生例外時自動 rollback。"""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session

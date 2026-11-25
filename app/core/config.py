@@ -58,16 +58,18 @@ class Settings(BaseSettings):
 
     @property
     def alembic_database_url(self) -> str:
-        """Use a dedicated migration account instead of the app account."""
+        """優先使用專用的 migration 帳號執行 Alembic，與執行期應用程式帳號分離權限。"""
         target = self.migration_database_url or self.database_url
         return target.get_secret_value()
 
     @property
     def is_local(self) -> bool:
+        """判斷是否為本機／開發／測試環境（用於控制 OpenAPI 開放與金鑰檢查寬鬆度）。"""
         return self.app_env.lower() in {"local", "dev", "development", "test"}
 
     @model_validator(mode="after")
     def _validate_jwt_secret_key(self) -> "Settings":
+        # 正式／預發環境強制要求設定足夠長度的自訂 JWT 金鑰，禁止沿用預設值
         key = self.jwt_secret_key.get_secret_value().strip()
         if not self.is_local:
             if key == DEFAULT_JWT_SECRET or len(key) < _JWT_MIN_KEY_LENGTH:
@@ -81,6 +83,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cors_origins(self) -> "Settings":
+        # 啟用 allow_credentials=True 時，禁止使用萬用字元 '*' 以防止跨站憑證外洩
         for origin in self.cors_origin_list:
             if origin == "*":
                 raise ValueError(

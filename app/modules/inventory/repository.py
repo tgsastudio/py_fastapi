@@ -14,6 +14,7 @@ class InventoryRepository(BaseRepository[InventoryAdjustmentModel]):
         return await self.session.get(SkuModel, sku_id)
 
     async def get_sku_for_update(self, sku_id: int) -> SkuModel | None:
+        """鎖定目標 SKU 資料列（SELECT ... FOR UPDATE），防止高併發庫存異動產生超賣或覆寫。"""
         statement = select(SkuModel).where(SkuModel.id == sku_id).with_for_update()
         result = await self.session.execute(statement)
         return result.scalars().one_or_none()

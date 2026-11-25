@@ -42,6 +42,7 @@ def _extract_scopes(payload: dict[str, Any]) -> list[str]:
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> CurrentUser:
+    """解析並驗證一般會員的 Bearer JWT access token（無狀態驗證）。"""
     if credentials is None:
         raise UnauthorizedError("Not authenticated")
 
@@ -64,6 +65,7 @@ async def get_current_admin(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: SessionDep,
 ) -> CurrentUser:
+    """驗證管理員 JWT 並即時查詢 DB，確保停用或刪除後的管理員既有 Token 立即失效。"""
     if credentials is None:
         raise UnauthorizedError("Not authenticated")
 
@@ -81,6 +83,7 @@ async def get_current_admin(
     except (ValueError, TypeError) as exc:
         raise UnauthorizedError("Invalid administrator token payload") from exc
 
+    # 即時回查資料庫確認管理員狀態，避免離職或停用後仍可憑未過期 Token 操作後台
     admin = await AdminRepository(db).get(admin_id)
     if admin is None:
         raise UnauthorizedError("Administrator no longer exists")
@@ -94,6 +97,8 @@ CurrentAdminDep = Annotated[CurrentUser, Depends(get_current_admin)]
 
 
 def require_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]]:
+    """依賴工廠：檢查一般會員是否具備指定的全部權限 scopes。"""
+
     async def checker(user: CurrentUserDep) -> CurrentUser:
         if not set(required).issubset(user.scopes):
             raise ForbiddenError("Insufficient permissions")
@@ -103,6 +108,8 @@ def require_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]]:
 
 
 def require_admin_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]]:
+    """依賴工廠：檢查管理員是否具備指定的全部後台權限 scopes。"""
+
     async def checker(admin: CurrentAdminDep) -> CurrentUser:
         if not set(required).issubset(admin.scopes):
             raise ForbiddenError("Insufficient administrator permissions")
@@ -121,6 +128,8 @@ ClientIpDep = Annotated[str, Depends(get_client_ip)]
 def rate_limit(
     scope: str, *, max_requests: int, window_seconds: int
 ) -> Callable[..., Awaitable[None]]:
+    """依賴工廠：針對來源 IP 套用固定視窗速率限制，超過上限回傳 429。"""
+
     async def limiter(client_ip: ClientIpDep, redis: RedisDep) -> None:
         await enforce_rate_limit(
             redis,

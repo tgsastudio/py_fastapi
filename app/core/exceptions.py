@@ -2,7 +2,7 @@ from typing import Any
 
 
 class AppError(Exception):
-    """Base class for application-level errors handled by the API layer."""
+    """應用程式層級例外的基底類別，由 API 層統一攔截並轉換為標準錯誤回應格式。"""
 
     status_code: int = 400
     code: str = "app_error"

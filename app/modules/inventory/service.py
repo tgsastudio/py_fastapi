@@ -48,6 +48,7 @@ async def adjust_inventory(
     payload: InventoryAdjustmentCreate,
     adjusted_by_admin_id: int | None = None,
 ) -> InventoryAdjustmentRead | None:
+    """以列鎖（FOR UPDATE）原子化調整 SKU 庫存並寫入異動紀錄，提交後推進商品目錄快取版本。"""
     repository = InventoryRepository(db)
     sku = await repository.get_sku_for_update(sku_id)
     if sku is None:
@@ -55,6 +56,7 @@ async def adjust_inventory(
 
     quantity_before = sku.stock
     quantity_after = quantity_before + payload.quantity_delta
+    # 驗證失敗時主動 rollback，立即釋放前面取得的 FOR UPDATE 列鎖
     if quantity_after < 0:
         await db.rollback()
         raise BadRequestError("Inventory cannot be negative")
@@ -75,5 +77,6 @@ async def adjust_inventory(
         await repository.add_adjustment(adjustment)
 
     await db.refresh(adjustment)
+    # 務必在交易 commit 後才推進快取版本，避免並發讀取將舊資料寫回新版快取
     await bump_catalog_cache_version(redis)
     return InventoryAdjustmentRead.model_validate(adjustment)

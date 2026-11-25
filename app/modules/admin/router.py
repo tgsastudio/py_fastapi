@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import RedisDep, SessionDep, rate_limit
+from app.api.deps import ClientIpDep, RedisDep, SessionDep, rate_limit
 from app.api.schemas import error_example, error_response
 from app.core.config import settings
 from app.modules.admin import service as admin_service
@@ -45,6 +45,11 @@ ADMIN_LOGIN_RATE_LIMIT = [
     },
 )
 async def login(
-    payload: AdminLoginRequest, db: SessionDep, redis: RedisDep
+    payload: AdminLoginRequest,
+    db: SessionDep,
+    redis: RedisDep,
+    client_ip: ClientIpDep,
 ) -> AdminToken:
-    return await admin_service.authenticate_admin(db, payload, redis=redis)
+    return await admin_service.authenticate_admin(
+        db, payload, redis=redis, client_ip=client_ip
+    )

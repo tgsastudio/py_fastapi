@@ -20,12 +20,17 @@ ADMIN_SCOPES = ["catalog:write", "inventory:read", "inventory:write"]
 
 
 async def authenticate_admin(
-    db: AsyncSession, payload: AdminLoginRequest, redis: Redis | None = None
+    db: AsyncSession,
+    payload: AdminLoginRequest,
+    redis: Redis | None = None,
+    *,
+    client_ip: str = "unknown",
 ) -> AdminToken:
     email = payload.email.strip().lower()
     await check_login_lockout(
         redis,
         scope="admin",
+        client_ip=client_ip,
         identifier=email,
         max_failures=settings.admin_login_max_failures,
         lockout_seconds=settings.auth_login_lockout_seconds,
@@ -37,6 +42,7 @@ async def authenticate_admin(
         await record_login_failure(
             redis,
             scope="admin",
+            client_ip=client_ip,
             identifier=email,
             lockout_seconds=settings.auth_login_lockout_seconds,
         )
@@ -44,7 +50,9 @@ async def authenticate_admin(
     if not admin.is_active:
         raise ForbiddenError("Administrator account is inactive")
 
-    await clear_login_failures(redis, scope="admin", identifier=email)
+    await clear_login_failures(
+        redis, scope="admin", client_ip=client_ip, identifier=email
+    )
     return AdminToken(
         access_token=create_access_token(
             str(admin.id),

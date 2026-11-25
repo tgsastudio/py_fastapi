@@ -258,10 +258,11 @@ async def create_attribute_value(
 
 
 # ── 產品 ───────────────────────────────────────────────
-def _sku_read(sku: SkuModel) -> SkuRead:
+def _sku_read(sku: SkuModel, *, active_only: bool = False) -> SkuRead:
     attribute_values = [
         AttributeValueRead.model_validate(sav.attribute_value)
         for sav in sku.sku_attribute_values
+        if not active_only or sav.attribute_value.is_active
     ]
     data = SkuRead.model_validate(sku)
     return data.model_copy(update={"attribute_values": attribute_values})
@@ -274,7 +275,7 @@ def _product_read(product: ProductModel) -> ProductRead:
 def _product_detail_read(product: ProductModel) -> ProductDetailRead:
     return ProductDetailRead(
         **ProductRead.model_validate(product).model_dump(),
-        skus=[_sku_read(s) for s in product.skus if s.is_active],
+        skus=[_sku_read(s, active_only=True) for s in product.skus if s.is_active],
     )
 
 
@@ -381,7 +382,7 @@ async def list_skus(db: AsyncSession, product_id: int) -> list[SkuRead]:
     product = await repository.get_active_detail(product_id)
     if product is None:
         raise NotFoundError("Product not found")
-    return [_sku_read(s) for s in product.skus if s.is_active]
+    return [_sku_read(s, active_only=True) for s in product.skus if s.is_active]
 
 
 async def create_sku(
@@ -421,7 +422,7 @@ async def get_sku(db: AsyncSession, sku_id: int) -> SkuRead | None:
     sku = await SkuRepository(db).get_active_detail(sku_id)
     if sku is None:
         return None
-    return _sku_read(sku)
+    return _sku_read(sku, active_only=True)
 
 
 async def update_sku(

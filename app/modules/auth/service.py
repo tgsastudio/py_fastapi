@@ -65,12 +65,17 @@ def _new_refresh_record(user_id: int, now: datetime) -> tuple[str, RefreshTokenM
 
 
 async def authenticate_user(
-    db: AsyncSession, payload: LoginRequest, redis: Redis | None = None
+    db: AsyncSession,
+    payload: LoginRequest,
+    redis: Redis | None = None,
+    *,
+    client_ip: str = "unknown",
 ) -> UserModel:
     email = normalize_email(payload.email)
     await check_login_lockout(
         redis,
         scope="member",
+        client_ip=client_ip,
         identifier=email,
         max_failures=settings.auth_login_max_failures,
         lockout_seconds=settings.auth_login_lockout_seconds,
@@ -83,13 +88,16 @@ async def authenticate_user(
         await record_login_failure(
             redis,
             scope="member",
+            client_ip=client_ip,
             identifier=email,
             lockout_seconds=settings.auth_login_lockout_seconds,
         )
         raise UnauthorizedError("Invalid email or password")
     if not user.is_active:
         raise ForbiddenError("Account is inactive")
-    await clear_login_failures(redis, scope="member", identifier=email)
+    await clear_login_failures(
+        redis, scope="member", client_ip=client_ip, identifier=email
+    )
     return user
 
 

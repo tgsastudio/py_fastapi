@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.deps import RedisDep, SessionDep, rate_limit
+from app.api.deps import ClientIpDep, RedisDep, SessionDep, rate_limit
 from app.api.schemas import (
     error_example,
     error_response,
@@ -89,8 +89,15 @@ VALIDATION_RESPONSE = error_response(
         429: RATE_LIMIT_RESPONSE,
     },
 )
-async def login(payload: LoginRequest, db: SessionDep, redis: RedisDep) -> TokenPair:
-    user = await auth_service.authenticate_user(db, payload, redis=redis)
+async def login(
+    payload: LoginRequest,
+    db: SessionDep,
+    redis: RedisDep,
+    client_ip: ClientIpDep,
+) -> TokenPair:
+    user = await auth_service.authenticate_user(
+        db, payload, redis=redis, client_ip=client_ip
+    )
     return await auth_service.issue_tokens(db, user)
 
 

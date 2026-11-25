@@ -287,7 +287,11 @@ class CatalogProductServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
 
     async def test_get_product_returns_detail_with_skus(self):
-        values = [make_attribute_value(1, 10, "紅"), make_attribute_value(2, 11, "M")]
+        values = [
+            make_attribute_value(1, 10, "紅", is_active=True),
+            make_attribute_value(2, 11, "M", is_active=True),
+            make_attribute_value(3, 12, "停用材質", is_active=False),
+        ]
         sku = make_sku(sku_id=1, product_id=5, attribute_values=values)
         inactive_sku = make_sku(sku_id=2, product_id=5, sku_code="SKU-INACTIVE")
         inactive_sku.is_active = False

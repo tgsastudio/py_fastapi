@@ -111,11 +111,17 @@ def require_admin_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]
     return checker
 
 
+def get_client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+ClientIpDep = Annotated[str, Depends(get_client_ip)]
+
+
 def rate_limit(
     scope: str, *, max_requests: int, window_seconds: int
 ) -> Callable[..., Awaitable[None]]:
-    async def limiter(request: Request, redis: RedisDep) -> None:
-        client_ip = request.client.host if request.client else "unknown"
+    async def limiter(client_ip: ClientIpDep, redis: RedisDep) -> None:
         await enforce_rate_limit(
             redis,
             key=f"ratelimit:{scope}:{client_ip}",

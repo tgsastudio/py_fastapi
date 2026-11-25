@@ -28,6 +28,7 @@ router = APIRouter(prefix="/catalog", tags=["catalog"])
 admin_router = APIRouter(prefix="/admin/catalog", tags=["admin-catalog"])
 
 WRITE_DEPENDENCIES = [Depends(require_admin_scopes("catalog:write"))]
+# 限制路徑參數不超過 PostgreSQL 32-bit INT 上限，於驗證層攔截超大 ID 避免 DB 溢位回傳 500
 _PG_INT_MAX = 2_147_483_647
 CategoryIdPath = Annotated[int, Path(ge=1, le=_PG_INT_MAX, description="分類 ID")]
 AttributeIdPath = Annotated[int, Path(ge=1, le=_PG_INT_MAX, description="規格屬性 ID")]

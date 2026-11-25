@@ -16,9 +16,11 @@ from app.db.session import engine
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """管理應用程式啟動與關閉時的外部連線生命週期（Redis、DB Engine）。"""
     redis = Redis.from_url(settings.redis_url.get_secret_value(), decode_responses=True)
     app.state.redis = redis
     try:
+        # 啟動時驗證 Redis 可連通，提早暴露設定錯誤
         await redis.ping()
         yield
     finally:
@@ -29,8 +31,10 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    """建立並組裝 FastAPI 應用程式實例（Middleware、例外處理器與各版本路由）。"""
     configure_logging()
 
+    # 非本機／開發環境自動關閉互動式文件，避免對外暴露完整 API 結構
     docs_url = "/docs" if settings.is_local else None
     redoc_url = "/redoc" if settings.is_local else None
     openapi_url = "/openapi.json" if settings.is_local else None

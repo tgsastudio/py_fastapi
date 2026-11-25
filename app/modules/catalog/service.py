@@ -87,6 +87,7 @@ async def _cached[T](
     adapter: TypeAdapter[Any],
     loader: Callable[[], Awaitable[T]],
 ) -> T:
+    """通用版本號快取包裝器：命中時直接反序列化回傳，快取損毀或 Redis 異常時自動降級查 DB。"""
     version = await _cache_version(redis)
     key = f"catalog:{name}:{version}" if version is not None else None
     if redis is not None and key is not None:
@@ -115,6 +116,7 @@ async def list_categories(
 
 
 async def _load_category_tree(db: AsyncSession) -> list[CategoryTreeRead]:
+    """將扁平的啟用分類清單在記憶體內 O(n) 組裝為多階層樹狀結構。"""
     categories = await CategoryRepository(db).list_active()
     nodes: dict[int, CategoryTreeRead] = {
         n.id: CategoryTreeRead(
@@ -129,6 +131,7 @@ async def _load_category_tree(db: AsyncSession) -> list[CategoryTreeRead]:
     }
     roots: list[CategoryTreeRead] = []
     for node in nodes.values():
+        # 若父分類已停用（不在啟用清單中），則視為孤立子樹並掛至根層級
         if node.parent_id and node.parent_id in nodes:
             nodes[node.parent_id].children.append(node)
         else:
@@ -259,6 +262,7 @@ async def create_attribute_value(
 
 # ── 產品 ───────────────────────────────────────────────
 def _sku_read(sku: SkuModel, *, active_only: bool = False) -> SkuRead:
+    """序列化 SKU；前台公開查詢傳入 active_only=True 以排除已停用的規格值。"""
     attribute_values = [
         AttributeValueRead.model_validate(sav.attribute_value)
         for sav in sku.sku_attribute_values
@@ -399,6 +403,7 @@ async def create_sku(
     attribute_values = list(await value_repo.list_by_ids(value_ids))
     if len(attribute_values) != len(set(value_ids)):
         raise BadRequestError("Some attribute values do not exist")
+    # 同一 SKU 每個規格屬性最多只能選取一個規格值（例如不可同時指定兩個顏色）
     attribute_ids = [a.attribute_id for a in attribute_values]
     if len(set(attribute_ids)) != len(attribute_ids):
         raise BadRequestError("SKU can specify each attribute only once")

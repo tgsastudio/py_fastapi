@@ -26,6 +26,7 @@ async def authenticate_admin(
     *,
     client_ip: str = "unknown",
 ) -> AdminToken:
+    """驗證管理員帳密並簽發專用 admin_access JWT（含更嚴格的失敗鎖定門檻）。"""
     email = payload.email.strip().lower()
     await check_login_lockout(
         redis,

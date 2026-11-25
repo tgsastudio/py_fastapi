@@ -11,6 +11,7 @@ from app.modules.admin.repository import AdminRepository
 
 
 async def create_admin(email: str, password: str) -> None:
+    """供維運 CLI 建立初始後台管理員帳號（後台不開放公開註冊端點）。"""
     normalized_email = email.strip().lower()
     async with async_sessionmaker(engine, expire_on_commit=False)() as db:
         repository = AdminRepository(db)

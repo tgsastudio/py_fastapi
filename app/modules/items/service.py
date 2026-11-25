@@ -21,6 +21,7 @@ CACHE_TTL_SECONDS = 60
 
 
 async def cache_version(redis: Redis | None, key: str) -> int | None:
+    """讀取快取版本號；Redis 不可用時回傳 None 以降級直接查詢資料庫。"""
     if redis is None:
         return None
     try:
@@ -32,6 +33,7 @@ async def cache_version(redis: Redis | None, key: str) -> int | None:
 
 
 async def bump_cache_version(redis: Redis | None, key: str) -> None:
+    """以 INCR 推進版本號使舊分頁快取自然失效，避免使用 KEYS 掃描阻塞 Redis。"""
     if redis is None:
         return
     try:

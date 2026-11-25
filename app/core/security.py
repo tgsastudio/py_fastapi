@@ -47,7 +47,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def verify_password_or_dummy(plain_password: str, hashed_password: str | None) -> bool:
-    """Verify a password, using a dummy hash when the account does not exist or hash is empty."""
+    """驗證密碼；帳號不存在或雜湊為空時以虛擬雜湊補跑一次驗證，避免時序差異洩漏帳號存在性。"""
     if not hashed_password:
         # 仍執行一次驗證以保持時序一致，但一律回傳 False
         verify_password(plain_password, _DUMMY_PASSWORD_HASH)
@@ -62,6 +62,7 @@ def create_access_token(
     expires_minutes: int | None = None,
     token_type: str = ACCESS_TOKEN_TYPE,
 ) -> str:
+    """簽發 JWT access token，以 token_type 區隔一般會員與管理員權杖。"""
     issued_at = datetime.now(UTC)
     # 明確以 None 比較，避免 expires_minutes=0 被 Falsy 誤判為使用預設值
     minutes = (
@@ -86,6 +87,7 @@ def create_access_token(
 
 
 def decode_token(token: str, *, expected_type: str | None = None) -> dict[str, Any]:
+    """解碼並驗證 JWT 簽章、必要欄位與權杖類型，防止會員與管理員 Token 混用。"""
     payload: dict[str, Any] = jwt.decode(
         token,
         settings.jwt_secret_key.get_secret_value(),
@@ -106,10 +108,10 @@ def decode_admin_access_token(token: str) -> dict[str, Any]:
 
 
 def generate_refresh_token() -> str:
-    """Create an opaque, high-entropy refresh token."""
+    """產生高熵值隨機不透明 refresh token（明文僅回傳給用戶端一次）。"""
     return secrets.token_urlsafe(48)
 
 
 def hash_refresh_token(token: str) -> str:
-    """Hash a refresh token for storage; the plaintext is never persisted."""
+    """以 SHA-256 雜湊 refresh token 供資料庫儲存，資料庫絕不保存明文。"""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()

@@ -10,7 +10,7 @@ ModelT = TypeVar("ModelT", bound=Base)
 
 
 class BaseRepository(Generic[ModelT]):
-    """Generic async repository for SQLAlchemy models."""
+    """通用非同步 SQLAlchemy Repository；僅執行 flush 不自行 commit，交易由 UnitOfWork 統一控制。"""
 
     model: type[ModelT]
 
@@ -22,6 +22,7 @@ class BaseRepository(Generic[ModelT]):
 
     async def list(self, *, offset: int = 0, limit: int = 100) -> Sequence[ModelT]:
         stmt = select(self.model)
+        # 預設依主鍵排序，確保 offset/limit 分頁順序穩定一致
         pk_cols = inspect(self.model).primary_key
         if pk_cols:
             stmt = stmt.order_by(*pk_cols)

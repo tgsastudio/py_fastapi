@@ -11,10 +11,12 @@ DEFAULT_ROLE = "user"
 
 
 def normalize_email(email: str) -> str:
+    """統一去除前後空白並轉小寫，避免同信箱因大小寫差異重複註冊或登入失敗。"""
     return email.strip().lower()
 
 
 async def register_user(db: AsyncSession, payload: UserCreate) -> UserRead:
+    """建立新會員帳號並以 Argon2 雜湊密碼，回傳的 UserRead 絕不包含 hashed_password。"""
     email = normalize_email(payload.email)
     repository = UserRepository(db)
     if await repository.get_by_email(email) is not None:

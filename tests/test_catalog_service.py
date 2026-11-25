@@ -175,7 +175,7 @@ class CatalogCategoryServiceTests(unittest.IsolatedAsyncioTestCase):
             updated_at=now(),
         )
         with patch("app.modules.catalog.service.AttributeRepository") as repo_cls:
-            repo_cls.return_value.list_all = AsyncMock(return_value=[attr])
+            repo_cls.return_value.list_active = AsyncMock(return_value=[attr])
             result = await catalog_service.list_attributes(self.db)
 
         self.assertEqual([a.label for a in result], ["顏色"])
@@ -240,9 +240,28 @@ class CatalogAttributeServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_list_attribute_values_requires_attribute(self):
         with patch("app.modules.catalog.service.AttributeRepository") as repo_cls:
-            repo_cls.return_value.get_with_values = AsyncMock(return_value=None)
+            repo_cls.return_value.get_active_with_values = AsyncMock(return_value=None)
             with self.assertRaises(NotFoundError):
                 await catalog_service.list_attribute_values(self.db, 999)
+
+    async def test_list_attribute_values_filters_inactive_values(self):
+        attr = AttributeModel(
+            id=10,
+            name="color",
+            label="顏色",
+            is_active=True,
+            created_at=now(),
+            updated_at=now(),
+            values=[
+                make_attribute_value(1, 10, "紅", is_active=True),
+                make_attribute_value(2, 10, "隱藏色", is_active=False),
+            ],
+        )
+        with patch("app.modules.catalog.service.AttributeRepository") as repo_cls:
+            repo_cls.return_value.get_active_with_values = AsyncMock(return_value=attr)
+            result = await catalog_service.list_attribute_values(self.db, 10)
+
+        self.assertEqual([v.value for v in result], ["紅"])
 
 
 class CatalogProductServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -263,16 +282,22 @@ class CatalogProductServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_get_product_returns_none_when_missing(self):
         with patch("app.modules.catalog.service.ProductRepository") as repo_cls:
-            repo_cls.return_value.get_detail = AsyncMock(return_value=None)
+            repo_cls.return_value.get_active_detail = AsyncMock(return_value=None)
             result = await catalog_service.get_product(self.db, 999)
         self.assertIsNone(result)
 
     async def test_get_product_returns_detail_with_skus(self):
-        values = [make_attribute_value(1, 10, "紅"), make_attribute_value(2, 11, "M")]
+        values = [
+            make_attribute_value(1, 10, "紅", is_active=True),
+            make_attribute_value(2, 11, "M", is_active=True),
+            make_attribute_value(3, 12, "停用材質", is_active=False),
+        ]
         sku = make_sku(sku_id=1, product_id=5, attribute_values=values)
-        product = make_product(product_id=5, name="經典T恤", skus=[sku])
+        inactive_sku = make_sku(sku_id=2, product_id=5, sku_code="SKU-INACTIVE")
+        inactive_sku.is_active = False
+        product = make_product(product_id=5, name="經典T恤", skus=[sku, inactive_sku])
         with patch("app.modules.catalog.service.ProductRepository") as repo_cls:
-            repo_cls.return_value.get_detail = AsyncMock(return_value=product)
+            repo_cls.return_value.get_active_detail = AsyncMock(return_value=product)
             result = await catalog_service.get_product(self.db, 5)
 
         self.assertIsNotNone(result)
@@ -306,8 +331,8 @@ class CatalogProductServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_list_products_returns_page(self):
         rows = [make_product(1), make_product(2)]
         with patch("app.modules.catalog.service.ProductRepository") as repo_cls:
-            repo_cls.return_value.list = AsyncMock(return_value=rows)
-            repo_cls.return_value.count = AsyncMock(return_value=2)
+            repo_cls.return_value.list_active = AsyncMock(return_value=rows)
+            repo_cls.return_value.count_active = AsyncMock(return_value=2)
             page = PageParams(limit=10, offset=0)
             result = await catalog_service.list_products(self.db, page)
         self.assertEqual(result.total, 2)
@@ -402,7 +427,7 @@ class CatalogSkuServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_get_sku_returns_none_when_missing(self):
         with patch("app.modules.catalog.service.SkuRepository") as repo_cls:
-            repo_cls.return_value.get_detail = AsyncMock(return_value=None)
+            repo_cls.return_value.get_active_detail = AsyncMock(return_value=None)
             result = await catalog_service.get_sku(self.db, 999)
         self.assertIsNone(result)
 
@@ -513,7 +538,7 @@ class CatalogCacheTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_product_is_not_cached(self):
         redis, store = make_redis()
         with patch("app.modules.catalog.service.ProductRepository") as repo_cls:
-            repo_cls.return_value.get_detail = AsyncMock(return_value=None)
+            repo_cls.return_value.get_active_detail = AsyncMock(return_value=None)
 
             result = await catalog_service.get_product(self.db, 999, redis)
 

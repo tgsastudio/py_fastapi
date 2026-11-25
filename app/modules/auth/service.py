@@ -6,6 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.rate_limit import (
+    check_login_lockout,
+    clear_login_failures,
+    record_login_failure,
+)
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
@@ -59,15 +64,40 @@ def _new_refresh_record(user_id: int, now: datetime) -> tuple[str, RefreshTokenM
     return token, record
 
 
-async def authenticate_user(db: AsyncSession, payload: LoginRequest) -> UserModel:
+async def authenticate_user(
+    db: AsyncSession,
+    payload: LoginRequest,
+    redis: Redis | None = None,
+    *,
+    client_ip: str = "unknown",
+) -> UserModel:
+    email = normalize_email(payload.email)
+    await check_login_lockout(
+        redis,
+        scope="member",
+        client_ip=client_ip,
+        identifier=email,
+        max_failures=settings.auth_login_max_failures,
+        lockout_seconds=settings.auth_login_lockout_seconds,
+    )
     repository = UserRepository(db)
-    user = await repository.get_by_email(normalize_email(payload.email))
+    user = await repository.get_by_email(email)
     hashed_password = user.hashed_password if user is not None else None
     password_is_valid = verify_password_or_dummy(payload.password, hashed_password)
     if user is None or not password_is_valid:
+        await record_login_failure(
+            redis,
+            scope="member",
+            client_ip=client_ip,
+            identifier=email,
+            lockout_seconds=settings.auth_login_lockout_seconds,
+        )
         raise UnauthorizedError("Invalid email or password")
     if not user.is_active:
         raise ForbiddenError("Account is inactive")
+    await clear_login_failures(
+        redis, scope="member", client_ip=client_ip, identifier=email
+    )
     return user
 
 

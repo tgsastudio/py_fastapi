@@ -1,13 +1,14 @@
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import (
     CurrentUser,
     decode_access_token,
@@ -15,9 +16,10 @@ from app.core.security import (
 )
 from app.db.redis import get_redis
 from app.db.session import get_db
+from app.modules.admin.repository import AdminRepository
 
 SessionDep = Annotated[AsyncSession, Depends(get_db)]
-RedisDep = Annotated[Redis, Depends(get_redis)]
+RedisDep = Annotated[Redis | None, Depends(get_redis)]
 
 bearer_scheme = HTTPBearer(
     auto_error=False,
@@ -60,6 +62,7 @@ CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 
 async def get_current_admin(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: SessionDep,
 ) -> CurrentUser:
     if credentials is None:
         raise UnauthorizedError("Not authenticated")
@@ -72,6 +75,17 @@ async def get_current_admin(
     subject = payload.get("sub")
     if not subject:
         raise UnauthorizedError("Invalid administrator token payload")
+
+    try:
+        admin_id = int(subject)
+    except (ValueError, TypeError) as exc:
+        raise UnauthorizedError("Invalid administrator token payload") from exc
+
+    admin = await AdminRepository(db).get(admin_id)
+    if admin is None:
+        raise UnauthorizedError("Administrator no longer exists")
+    if not admin.is_active:
+        raise ForbiddenError("Administrator account is inactive")
 
     return CurrentUser(subject=str(subject), scopes=_extract_scopes(payload))
 
@@ -95,3 +109,24 @@ def require_admin_scopes(*required: str) -> Callable[..., Awaitable[CurrentUser]
         return admin
 
     return checker
+
+
+def get_client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+ClientIpDep = Annotated[str, Depends(get_client_ip)]
+
+
+def rate_limit(
+    scope: str, *, max_requests: int, window_seconds: int
+) -> Callable[..., Awaitable[None]]:
+    async def limiter(client_ip: ClientIpDep, redis: RedisDep) -> None:
+        await enforce_rate_limit(
+            redis,
+            key=f"ratelimit:{scope}:{client_ip}",
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+        )
+
+    return limiter

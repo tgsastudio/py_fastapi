@@ -1,15 +1,26 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.api.deps import SessionDep
+from app.api.deps import ClientIpDep, RedisDep, SessionDep, rate_limit
 from app.api.schemas import error_example, error_response
+from app.core.config import settings
 from app.modules.admin import service as admin_service
 from app.modules.admin.schemas import AdminLoginRequest, AdminToken
 
 router = APIRouter(prefix="/admin/auth", tags=["admin-auth"])
+ADMIN_LOGIN_RATE_LIMIT = [
+    Depends(
+        rate_limit(
+            "admin_auth_login",
+            max_requests=settings.admin_auth_rate_limit_requests,
+            window_seconds=settings.auth_rate_limit_window_seconds,
+        )
+    )
+]
 
 
 @router.post(
     "/login",
+    dependencies=ADMIN_LOGIN_RATE_LIMIT,
     response_model=AdminToken,
     summary="管理員登入",
     description=(
@@ -25,7 +36,20 @@ router = APIRouter(prefix="/admin/auth", tags=["admin-auth"])
             "管理員帳號已停用。",
             example=error_example("forbidden", "Account is inactive"),
         ),
+        429: error_response(
+            "請求過於頻繁，請稍後再試。",
+            example=error_example(
+                "too_many_requests", "Too many requests. Please try again later."
+            ),
+        ),
     },
 )
-async def login(payload: AdminLoginRequest, db: SessionDep) -> AdminToken:
-    return await admin_service.authenticate_admin(db, payload)
+async def login(
+    payload: AdminLoginRequest,
+    db: SessionDep,
+    redis: RedisDep,
+    client_ip: ClientIpDep,
+) -> AdminToken:
+    return await admin_service.authenticate_admin(
+        db, payload, redis=redis, client_ip=client_ip
+    )

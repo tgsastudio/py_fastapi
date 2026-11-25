@@ -65,7 +65,7 @@ class SecurityTests(unittest.TestCase):
                 "jti": "some-jti-token",
                 "exp": now + timedelta(minutes=5),
             },
-            security.settings.jwt_secret_key,
+            security.settings.jwt_secret_key.get_secret_value(),
             algorithm=security.settings.jwt_algorithm,
         )
 

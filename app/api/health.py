@@ -78,6 +78,8 @@ async def ready(
         checks["database"] = "error"
 
     try:
+        if redis is None:
+            raise RuntimeError("Redis client is not initialized")
         async with asyncio.timeout(2.0):
             await redis.ping()
     except Exception:

@@ -68,7 +68,8 @@
 - 快取 helper（如 `cache_get` / `cache_setex`）應內建異常攔截與 warning log，呼叫端不假設 Redis 必定可用。
 
 ## 變更時的檢查清單
-- 修改 model/schema 時：同步調整 migration、service、route、測試與 API 文件影響。
+- **新增或異動資料表／ORM model／migration 時（必要條件）**：必須同步更新 `docs/erd.md`（含 Mermaid 圖、實體說明與關聯摘要）。
+- 修改 model/schema 時：同步調整 migration、`docs/erd.md`、service、route、測試與 API 文件影響。
 - 修改快取或交易流程時：確認 commit 與版本失效順序、Redis 異常降級行為仍合理。
 - 修改 auth/token 流程時：同步檢查 refresh rotation、replay detection、logout、access/refresh TTL，以及 access token 是否仍為 stateless 的預期行為。
 - 修改 `users` schema 時：`UserRead` 不可暴露 `hashed_password`；同步檢查登入、refresh、`/auth/me` 與測試。
@@ -81,4 +82,4 @@
 - `schemas.py`：`*Read` 模型不暴露 `hashed_password`。
 - `repository.py`：資料存取僅限此層，避免 service 直接寫 SQL。
 - `service.py`：寫入以 `UnitOfWork` 包住，成功後推進對應快取版本。
-- `models.py`：對應 migration 已建立（`migrations/versions/`）。
+- `models.py`：對應 migration 已建立（`migrations/versions/`），且 `docs/erd.md` 已同步更新。

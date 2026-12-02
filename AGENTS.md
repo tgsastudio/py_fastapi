@@ -69,7 +69,8 @@ service.py     # 業務邏輯、快取、交易邊界
 - `docs/erd.md` — 修改 ORM model、資料表、欄位或關聯（含 migration）前，先核對 ERD；完成後同步更新 ERD
 
 ## 變更時的檢查清單（精簡）
-- model/schema → 同步 migration、service、route、測試、API 文件
+- **資料表／ORM model／migration 新增或異動（必要條件）** → 必須同步更新 `docs/erd.md`
+- model/schema → 同步 migration、`docs/erd.md`、service、route、測試、API 文件
 - 快取或交易 → 確認 commit 順序、INCR 版本推進、Redis 降級查 DB
 - auth/token → 同步檢查 rotation、replay detection、out、TTL
 - `users` schema → `UserRead` 不可暴露 `hashed_password`

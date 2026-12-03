@@ -5,7 +5,7 @@
 ## 專案定位
 - **類型**：電商相關後端 API 專案（持續演進中）。
 - **用途**：為前端提供後端 API。
-- Items / auth / users 為已實作或示範範例；**不代表未來所有領域功能的定型設計**。新增功能請依需求設計並適時更新本文件與 `docs/`。
+- 已實作 `auth`、`users`、`admin`、`catalog`、`inventory`（`items` 為未掛載的示範範例）；**不代表未來所有領域功能的定型設計**。新增功能請依需求設計並適時更新本文件與 `docs/`。
 
 ## 專案邊界（重要）
 - 本 repo 僅包含應用程式碼（`app/`、`migrations/`、`tests/`）與 CI 設定；**不包含** Dockerfile、docker-compose 等環境或基礎設施檔案（由獨立的「環境專案」負責）。只提出建議，不要直接實作。
@@ -31,7 +31,7 @@
   ```
 
 ## 技術棧
-- Python 3.13.x · FastAPI + Uvicorn · PostgreSQL（`asyncpg`）· SQLAlchemy 2.x async · Redis（讀取快取）· Pydantic v2 · Alembic · `unittest`（`IsolatedAsyncioTestCase` + mock）
+- Python 3.13.x · FastAPI + Uvicorn · PostgreSQL（`asyncpg`）· SQLAlchemy 2.x async · Redis（讀取快取、限流與撤銷狀態）· Pydantic v2 · Alembic · `unittest`（`IsolatedAsyncioTestCase` + mock）
 
 ## 常用指令
 ```bash
@@ -54,12 +54,12 @@ repository.py  # 資料存取（繼承 app/db/repository.py）
 service.py     # 業務邏輯、快取、交易邊界
 ```
 - Route 負責驗證與 DI；Service 管交易（UnitOfWork）；Repository 管 DB；Route 不拋 `HTTPException`，service 回傳 `None`/`False` 時拋 `AppError`。
-- `app/api/v1/router.py` 聚合各模組 router；對外路徑 `/api/v1/...`。
+- `app/api/v1/router.py` 聚合各模組 router；前台路徑 `/api/v1/...`，後台路徑 `/api/v1/admin/...`（`items` 為示範模組，不掛載於正式 router）。
 
 ## WSL2 / 環境陷阱
 - 專案位於 Windows `D:\dev\projects\py_fastapi`，WSL 對應路徑 `/mnt/d/dev/projects/py_fastapi`（跨檔案系統 I/O 較慢）。
 - Linux venv 是 `bin/`（與 Windows `Scripts/` 不相容），虛擬環境須在 WSL 內建立：`python3 -m venv .venv && source .venv/bin/activate`。
-- `.env` 中 `DATABASE_URL` / `REDIS_URL` 的 host 於容器內應使用 Compose 網路中的服務名稱，不可用 `localhost`。
+- `.env` 中 `DATABASE_URL` / `MIGRATION_DATABASE_URL` / `REDIS_URL` 的 host 於容器內應使用 Compose 網路中的服務名稱，不可用 `localhost`。
 - 程式碼在 `/mnt/d` 可能呈現 CRLF；提交前用 `git diff --cached` 檢查混用換行。
 
 ## 細節規範（docs/）
@@ -72,7 +72,7 @@ service.py     # 業務邏輯、快取、交易邊界
 - **資料表／ORM model／migration 新增或異動（必要條件）** → 必須同步更新 `docs/erd.md`
 - model/schema → 同步 migration、`docs/erd.md`、service、route、測試、API 文件
 - 快取或交易 → 確認 commit 順序、INCR 版本推進、Redis 降級查 DB
-- auth/token → 同步檢查 rotation、replay detection、out、TTL
+- auth/token → 同步檢查 rotation、replay detection、logout、TTL、限流與失敗鎖定、管理員即時 `is_active` 檢查
 - `users` schema → `UserRead` 不可暴露 `hashed_password`
 - 新增模組 → 遵循五檔骨架與分層風格
 
